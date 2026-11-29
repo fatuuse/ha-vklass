@@ -144,7 +144,10 @@
     },
     "button": {
       "report_absence": {
-        "name": "Anmäl frånvaro idag"
+        "name": "Anmäl frånvaro {namn}"
+      },
+      "update": {
+        "name": "Uppdatera"
       }
     }
   }
