@@ -1,4 +1,5 @@
 """The next lesson sensor must change right when a lesson starts or ends. Invented data only."""
+
 from __future__ import annotations
 
 import importlib
@@ -17,7 +18,13 @@ summaries = importlib.import_module(f"{PKG}.summaries")
 
 
 def _lesson(start, end, category="lecture", cancelled=False):
-    return {"category": category, "cancelled": cancelled, "start": start, "end": end, "title": "Test"}
+    return {
+        "category": category,
+        "cancelled": cancelled,
+        "start": start,
+        "end": end,
+        "title": "Test",
+    }
 
 
 CHILD = {"calendar_events": [_lesson("2026-11-09T09:00:00", "2026-11-09T10:00:00")]}
@@ -39,19 +46,29 @@ def test_after_10_minutes_the_next_recalculation_is_just_after_the_end():
 
 
 def test_cancelled_and_non_lesson_events_are_ignored():
-    child = {"calendar_events": [
-        _lesson("2026-11-09T09:00:00", "2026-11-09T10:00:00", cancelled=True),
-        _lesson("2026-11-09T11:00:00", "2026-11-09T12:00:00", category="plan"),
-    ]}
-    assert summaries.next_lesson_boundary({"a": child}, datetime(2026, 11, 9, 8, 0)) is None
+    child = {
+        "calendar_events": [
+            _lesson("2026-11-09T09:00:00", "2026-11-09T10:00:00", cancelled=True),
+            _lesson("2026-11-09T11:00:00", "2026-11-09T12:00:00", category="plan"),
+        ]
+    }
+    assert (
+        summaries.next_lesson_boundary({"a": child}, datetime(2026, 11, 9, 8, 0))
+        is None
+    )
 
 
 def test_no_boundary_when_nothing_is_left():
-    assert summaries.next_lesson_boundary({"a": CHILD}, datetime(2026, 11, 9, 11, 0)) is None
+    assert (
+        summaries.next_lesson_boundary({"a": CHILD}, datetime(2026, 11, 9, 11, 0))
+        is None
+    )
 
 
 if __name__ == "__main__":
-    tests = [value for name, value in list(globals().items()) if name.startswith("test_")]
+    tests = [
+        value for name, value in list(globals().items()) if name.startswith("test_")
+    ]
     for test in tests:
         test()
         print(f"ok  {test.__name__}")
