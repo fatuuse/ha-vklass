@@ -24,15 +24,22 @@ sys.modules[PKG] = _pkg
 api = importlib.import_module(f"{PKG}.api")
 summaries = importlib.import_module(f"{PKG}.summaries")
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from _fakeaio import FakeSession, run_tests  # noqa: E402
+
 CHILD_A = 111111  # "Test Child A"
 CHILD_B = 222222  # "Test Child B"
 CHILD_C = 333333  # referenced on the page without a card
 SCHOOL = 444444
 
 
-def _fake_client(page: str) -> "api.VklassClient":
-    client = api.VklassClient("user", "pass")
-    client._request = lambda method, url, **kw: SimpleNamespace(text=page, status_code=200)
+def _fake_client(page: str) -> api.VklassClient:
+    client = api.VklassClient(FakeSession(), "user", "pass")
+
+    async def fake_request(method, url, **kw):
+        return SimpleNamespace(text=page, status_code=200)
+
+    client._request = fake_request
     return client
 
 
@@ -57,10 +64,10 @@ def _event(title, start, end, category="lecture", code="", cancelled=False, loca
 NOW = datetime(2026, 11, 9, 8, 0)
 
 
-def test_welcome_children_keyed_by_student_id():
+async def test_welcome_children_keyed_by_student_id():
     page = (_card("Test Child A", CHILD_A) + _card("Test Child B", CHILD_B)
             + f'<a href="#/Calendar/Schedule?date=2026-11-09&amp;studentIds={CHILD_C}">ref</a>')
-    children = _fake_client(page).get_children()
+    children = await _fake_client(page).get_children()
     assert set(children) == {str(CHILD_A), str(CHILD_B), str(CHILD_C)}
     assert children[str(CHILD_A)]["name"] == "Test Child A"
     assert children[str(CHILD_C)]["name"] == f"Student {CHILD_C}"
@@ -134,18 +141,18 @@ def test_courses_attendance_school_id_and_empty_input():
     assert summaries.summarize_courses({})["courses_active"] is None
 
 
-def test_school_id_discovery_and_failure():
+async def test_school_id_discovery_and_failure():
     selector = ('<select id="SchoolId"><option value="">--- Välj ---</option>'
                 f'<option value="{SCHOOL}" selected="selected">Test school</option></select>')
-    assert _fake_client(selector).discover_school_ids(CHILD_A) == [SCHOOL]
+    assert await _fake_client(selector).discover_school_ids(CHILD_A) == [SCHOOL]
 
-    failing = api.VklassClient("user", "pass")
+    failing = api.VklassClient(FakeSession(), "user", "pass")
 
-    def boom(method, url, **kw):
+    async def boom(method, url, **kw):
         raise api.VklassConnectionError("not available")
 
     failing._request = boom
-    assert failing.discover_school_ids(CHILD_A) == []
+    assert await failing.discover_school_ids(CHILD_A) == []
 
 
 def test_absences_active_now_and_upcoming():
@@ -199,39 +206,43 @@ def test_single_lesson_has_no_separator_and_cancelled_is_ignored():
     assert block["conflict"] is False
 
 
-def test_calendar_request_uses_requested_window_and_categories():
+async def test_calendar_request_uses_requested_window_and_categories():
     captured: dict = {}
 
-    def fake(method, url, **kw):
+    async def fake(method, url, **kw):
         captured.update(kw.get("data", {}))
         payload = [{"title": "Test Event", "text": "IDH", "start": "2026-11-09 15:00",
                     "end": "2026-11-09 16:00", "eventType": 4, "className": "vk-cl-event-event",
                     "cancelled": False, "allDay": False}]
         return SimpleNamespace(json=lambda: payload, text="", status_code=200)
 
-    client = api.VklassClient("user", "pass")
+    client = api.VklassClient(FakeSession(), "user", "pass")
     client._request = fake
     start = datetime(2026, 11, 9, 0, 0).astimezone()
     end = start + timedelta(days=30)
-    events = client.get_calendar(CHILD_A, start, end)
+    events = await client.get_calendar(CHILD_A, start, end)
     assert captured["start"] == start.isoformat()
     assert captured["end"] == end.isoformat()
     assert events[0]["category"] == "event"
     assert events[0]["code"] == "IDH"
 
 
-def test_category_falls_back_to_event_type():
-    client = api.VklassClient("user", "pass")
-    client._request = lambda method, url, **kw: SimpleNamespace(
-        json=lambda: [{"title": "Test Plan", "start": "2026-11-09 00:00", "end": None, "eventType": 16,
-                       "className": "", "cancelled": False, "allDay": True}],
-        text="", status_code=200)
-    events = client.get_calendar(CHILD_A)
+async def test_category_falls_back_to_event_type():
+    client = api.VklassClient(FakeSession(), "user", "pass")
+
+    async def fake(method, url, **kw):
+        return SimpleNamespace(
+            json=lambda: [{"title": "Test Plan", "start": "2026-11-09 00:00", "end": None, "eventType": 16,
+                           "className": "", "cancelled": False, "allDay": True}],
+            text="", status_code=200)
+
+    client._request = fake
+    events = await client.get_calendar(CHILD_A)
     assert events[0]["category"] == "plan"
     assert events[0]["end"] is None
 
 
-def test_news_window_uses_publish_date():
+async def test_news_window_uses_publish_date():
     today = date.today()
     recent = (today - timedelta(days=1)).isoformat()
     old = (today - timedelta(days=10)).isoformat()
@@ -241,14 +252,10 @@ def test_news_window_uses_publish_date():
     ]}
     page = _enhanced("x", "common/views/shared/display-templates/news-feed-model/news-feed-model", model,
                      "'', '', null")
-    news = _fake_client(page).get_news()
+    news = await _fake_client(page).get_news()
     assert [a["title"] for a in news] == ["Recent"]
     assert news[0]["url"].endswith("/Home/News/1")
 
 
 if __name__ == "__main__":
-    tests = [value for name, value in list(globals().items()) if name.startswith("test_")]
-    for test in tests:
-        test()
-        print(f"ok  {test.__name__}")
-    print(f"{len(tests)} tests passed")
+    run_tests(globals())
