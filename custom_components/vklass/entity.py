@@ -19,7 +19,7 @@ from .summaries import entity_enabled_by_default
 if TYPE_CHECKING:
     pass
 
-_LOG = logging.getLogger(__name__)
+_LOGGER = logging.getLogger(__name__)
 
 
 class VklassChildEntity(CoordinatorEntity[VklassCoordinator]):
@@ -75,7 +75,7 @@ def async_track_child_removal(
         for key in list(entities_by_child.keys()):
             if key not in current:
                 for entity in entities_by_child.pop(key):
-                    _LOG.debug("Removing entity for disappeared child key %s", key)
+                    _LOGGER.debug("Removing entity for disappeared child key %s", key)
                     await entity.async_remove()
 
     entry.async_on_unload(

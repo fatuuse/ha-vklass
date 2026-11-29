@@ -1,18 +1,20 @@
 """Client for the (unofficial) Vklass web endpoints."""
 from __future__ import annotations
 
+import asyncio
 import html
 import json
 import logging
 import re
-import threading
 import time
+from http.cookies import SimpleCookie
 from urllib.parse import urljoin
 from collections.abc import Callable, Mapping
 from datetime import date, datetime, timedelta
 from typing import Any
 
-import requests
+import aiohttp
+import yarl
 
 from .const import (
     BASE_URL,
@@ -79,9 +81,30 @@ def _parse_food(block: str) -> dict[str, list[str]]:
     return menu
 
 
+class _Response:
+    """A requests.Response-like read-only view over an already-read aiohttp body.
+
+    The body is read once, in full, while the real connection is still open (see
+    VklassClient._fetch_raw). Everything else in this module can then treat it as
+    plain, already-available text and keep using .text and .json() the same way it
+    did when the transport was requests.
+    """
+
+    __slots__ = ("status_code", "text", "headers")
+
+    def __init__(self, status_code: int, text: str, headers: Mapping[str, str]) -> None:
+        self.status_code = status_code
+        self.text = text
+        self.headers = headers
+
+    def json(self) -> Any:
+        return json.loads(self.text)
+
+
 class VklassClient:
     def __init__(
         self,
+        session: aiohttp.ClientSession,
         username: str | None = None,
         password: str | None = None,
         cookie: str | None = None,
@@ -89,44 +112,56 @@ class VklassClient:
     ) -> None:
         """Use username and password, or a Vklass session cookie. Never both.
 
+        session is an aiohttp session owned by this client alone (never shared between
+        accounts), so that each account's cookies stay isolated.
         on_cookie_update is called with the new value when Vklass rotates the cookie.
         """
         self._username = username
         self._password = password
         self._cookie = cookie
         self._on_cookie_update = on_cookie_update
-        self._session = requests.Session()
+        self._session = session
         self._session.headers.update({"User-Agent": USER_AGENT})
-        self._lock = threading.RLock()
+        self._timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)
+        self._lock = asyncio.Lock()
         self._authenticated = False
         self._last_login = 0.0
         if cookie is not None:
-            self._session.cookies.set(COOKIE_NAME, cookie, domain=COOKIE_DOMAIN, path="/")
+            morsel: SimpleCookie = SimpleCookie()
+            morsel[COOKIE_NAME] = cookie
+            morsel[COOKIE_NAME]["domain"] = COOKIE_DOMAIN
+            morsel[COOKIE_NAME]["path"] = "/"
+            self._session.cookie_jar.update_cookies(morsel)
             self._authenticated = True
 
-    def login(self) -> None:
-        with self._lock:
-            self._login()
+    async def login(self) -> None:
+        async with self._lock:
+            await self._login()
 
-    def ensure_login(self) -> None:
+    async def ensure_login(self) -> None:
         """Log in only if no session is known to be active. Expired sessions are renewed on demand."""
-        with self._lock:
+        async with self._lock:
             if not self._authenticated:
-                self._login()
+                await self._login()
             else:
                 _LOGGER.debug("Login: session already active, no sign-in needed")
 
-    def _login(self) -> None:
+    async def _fetch_raw(self, method: str, url: str, **kwargs: Any) -> _Response:
+        """One HTTP round trip. Reads the whole body while the connection is open, then releases it."""
+        async with self._session.request(method, url, timeout=self._timeout, **kwargs) as resp:
+            return _Response(resp.status, await resp.text(), dict(resp.headers))
+
+    async def _login(self) -> None:
         if self._cookie is not None:
             # Cookie sessions cannot be renewed here. An expired cookie is reported as an auth error.
             _LOGGER.debug("Login: using the session cookie, no sign-in request needed")
             self._authenticated = True
             return
         _LOGGER.debug("Login: starting sign-in with username and password")
+        self._session.cookie_jar.clear()
         try:
-            self._session.cookies.clear()
-            page = self._session.get(LOGIN_PAGE, timeout=REQUEST_TIMEOUT)
-        except requests.RequestException as err:
+            page = await self._fetch_raw("GET", LOGIN_PAGE)
+        except aiohttp.ClientError as err:
             _LOGGER.debug("Login failed: could not reach the login page (%s)", type(err).__name__)
             raise VklassConnectionError(str(err)) from err
         if page.status_code != 200:
@@ -140,7 +175,8 @@ class VklassClient:
             raise VklassConnectionError("Verification token not found on login page")
 
         try:
-            response = self._session.post(
+            response = await self._fetch_raw(
+                "POST",
                 LOGIN_SIGNIN,
                 data={
                     "__RequestVerificationToken": token.group(1),
@@ -149,9 +185,8 @@ class VklassClient:
                     "RememberMe": "false",
                 },
                 allow_redirects=False,
-                timeout=REQUEST_TIMEOUT,
             )
-        except requests.RequestException as err:
+        except aiohttp.ClientError as err:
             _LOGGER.debug("Login failed: the sign-in request could not be sent (%s)", type(err).__name__)
             raise VklassConnectionError(str(err)) from err
 
@@ -162,8 +197,8 @@ class VklassClient:
                 # The browser follows this redirect, and that is what sets the site session
                 target = urljoin(LOGIN_SIGNIN, location)
                 try:
-                    followed = self._session.get(target, allow_redirects=True, timeout=REQUEST_TIMEOUT)
-                except requests.RequestException as err:
+                    followed = await self._fetch_raw("GET", target, allow_redirects=True)
+                except aiohttp.ClientError as err:
                     raise VklassConnectionError(str(err)) from err
                 _LOGGER.debug(
                     "Login: followed the sign-in redirect to %s (HTTP %s)",
@@ -182,16 +217,14 @@ class VklassClient:
         _LOGGER.debug("Login failed: sign-in returned HTTP %s", response.status_code)
         raise VklassConnectionError(f"Login returned HTTP {response.status_code}")
 
-    def _request(self, method: str, url: str, *, retry: bool = True, **kwargs: Any) -> requests.Response:
-        with self._lock:
-            return self._request_unlocked(method, url, retry=retry, **kwargs)
+    async def _request(self, method: str, url: str, *, retry: bool = True, **kwargs: Any) -> _Response:
+        async with self._lock:
+            return await self._request_unlocked(method, url, retry=retry, **kwargs)
 
-    def _request_unlocked(self, method: str, url: str, *, retry: bool = True, **kwargs: Any) -> requests.Response:
+    async def _request_unlocked(self, method: str, url: str, *, retry: bool = True, **kwargs: Any) -> _Response:
         try:
-            response = self._session.request(
-                method, url, allow_redirects=False, timeout=REQUEST_TIMEOUT, **kwargs
-            )
-        except requests.RequestException as err:
+            response = await self._fetch_raw(method, url, allow_redirects=False, **kwargs)
+        except aiohttp.ClientError as err:
             raise VklassConnectionError(str(err)) from err
 
         if response.status_code != 200:
@@ -209,8 +242,8 @@ class VklassClient:
                     "Session check: %s on %s returned HTTP %s, logging in again",
                     method, _path(url), response.status_code,
                 )
-                self.login()
-                return self._request(method, url, retry=False, **kwargs)
+                await self._login()
+                return await self._request_unlocked(method, url, retry=False, **kwargs)
             if response.status_code in (302, 401, 403) and self._cookie is not None:
                 _LOGGER.debug(
                     "Session check failed: the cookie was refused on %s (HTTP %s), re-authentication is needed",
@@ -222,13 +255,13 @@ class VklassClient:
         self._sync_cookie()
         return response
 
-    def get_children(self) -> dict[str, dict[str, Any]]:
+    async def get_children(self) -> dict[str, dict[str, Any]]:
         """Return children from the welcome page, keyed by student id as a string.
 
         Every student id referenced on the page belongs to the account. Ids without
         a readable card get a placeholder name, so they still get their data.
         """
-        page = self._request("GET", HOME_URL).text
+        page = (await self._request("GET", HOME_URL)).text
         try:
             children = self._parse_children(page)
         except (ValueError, IndexError, AttributeError) as err:
@@ -277,16 +310,16 @@ class VklassClient:
         return children
     # end of _parse_children – the VklassConnectionError catch is in get_children
 
-    def get_news(self) -> list[dict[str, Any]]:
+    async def get_news(self) -> list[dict[str, Any]]:
         """Return news articles published within the last NEWS_DAYS days.
 
         The news page carries the articles as data. If that data is missing, the welcome page carries
         the same articles, one per block, and they are used instead.
         """
-        page = self._request("GET", NEWS_URL).text
+        page = (await self._request("GET", NEWS_URL)).text
         articles = _articles_from_news_page(page)
         if articles is None:
-            articles = _articles_from_welcome(self._request("GET", HOME_URL).text)
+            articles = _articles_from_welcome((await self._request("GET", HOME_URL)).text)
             if articles is None:
                 _LOGGER.warning("Could not find news data on the Vklass news page or the welcome page")
                 return []
@@ -304,7 +337,7 @@ class VklassClient:
         _LOGGER.debug("News: %d articles in the last %d days", len(news), NEWS_DAYS)
         return news
 
-    def get_calendar(
+    async def get_calendar(
         self, student_id: int, start: datetime | None = None, end: datetime | None = None
     ) -> list[dict[str, Any]]:
         """Return events for one student in a time window.
@@ -316,7 +349,7 @@ class VklassClient:
         if end is None:
             end = start + timedelta(days=CALENDAR_DAYS)
 
-        response = self._request(
+        response = await self._request(
             "POST",
             CALENDAR_URL,
             data={"students": student_id, "start": start.isoformat(), "end": end.isoformat()},
@@ -358,14 +391,14 @@ class VklassClient:
         _LOGGER.debug("Calendar: %d events in the requested window", len(events))
         return events
 
-    def get_care_schedule(self) -> dict[int, dict[str, Any]]:
+    async def get_care_schedule(self) -> dict[int, dict[str, Any]]:
         """Return care schedule and holidays per student id."""
-        page = self._request("GET", CARE_URL).text
+        page = (await self._request("GET", CARE_URL)).text
         children = parse_care_schedule(page)
         _LOGGER.debug("Care schedule: %d children with schedule data", len(children))
         return children
 
-    def set_care_day(
+    async def set_care_day(
         self,
         student_id: int,
         school_id: int,
@@ -376,12 +409,12 @@ class VklassClient:
         message: str,
     ) -> None:
         """Save one day on the care schedule, the same way the care schedule page does. Raises on failure."""
-        self.ensure_login()
-        page = self._request("GET", f"{BASE_URL}/CareSchedule/Overview/").text
+        await self.ensure_login()
+        page = (await self._request("GET", f"{BASE_URL}/CareSchedule/Overview/")).text
         token = TOKEN_RE.search(page)
         if token is None:
             raise VklassConnectionError("Care schedule form token not found")
-        response = self._request(
+        response = await self._request(
             "POST",
             f"{BASE_URL}/CareSchedule/SaveChanges",
             data={
@@ -405,9 +438,9 @@ class VklassClient:
             raise VklassConnectionError(alert.get("message") or "Vklass did not save the change")
         _LOGGER.debug("Care day saved for one child")
 
-    def get_care_days(self, from_date: date) -> dict[int, dict[str, dict[str, Any]]]:
+    async def get_care_days(self, from_date: date) -> dict[int, dict[str, dict[str, Any]]]:
         """Care schedule for the weeks from a Monday, as the overview page loads them when you ask for more weeks."""
-        response = self._request(
+        response = await self._request(
             "GET",
             CARE_LOAD_URL,
             params={"fromDate": from_date.isoformat()},
@@ -421,38 +454,40 @@ class VklassClient:
             raise VklassConnectionError("Unexpected care days format")
         return parse_care_days(model)
 
-    def get_grades(self, student_id: int, school_id: int) -> dict[str, Any]:
+    async def get_grades(self, student_id: int, school_id: int) -> dict[str, Any]:
         """Return grades per subject and term, plus merit values, for one student."""
-        page = self._request(
+        page = (await self._request(
             "GET",
             f"{BASE_URL}/StudyOverview/Grades/{student_id}",
-            params={"school": school_id, "X-Requested-With": "XMLHttpRequest"},
-        ).text
+            params={"school": str(school_id), "X-Requested-With": "XMLHttpRequest"},
+        )).text
         parsed = parse_grades(page)
         _LOGGER.debug("Grades: %d subjects, %d merit values", len(parsed["subjects"]), len(parsed["merit"]))
         return parsed
 
-    def get_courses(self, student_id: int, school_id: int | None = None) -> dict[str, Any]:
+    async def get_courses(self, student_id: int, school_id: int | None = None) -> dict[str, Any]:
         """Return subjects with judgements, attendance and criteria for one student.
 
         Without school_id the server picks the student's school, which is how school ids are discovered.
         """
         params: dict[str, Any] = {"X-Requested-With": "XMLHttpRequest"}
         if school_id is not None:
-            params["school"] = school_id
-        page = self._request("GET", f"{BASE_URL}/StudyOverview/Courses/{student_id}", params=params).text
+            params["school"] = str(school_id)
+        page = (await self._request("GET", f"{BASE_URL}/StudyOverview/Courses/{student_id}", params=params)).text
         parsed = parse_courses(page)
         _LOGGER.debug("Courses: %d subjects", len(parsed["courses"]))
         return parsed
 
-    def discover_school_ids(self, student_id: int) -> list[int]:
+    async def discover_school_ids(self, student_id: int) -> list[int]:
         """Return the school ids of the student, the selected school first. Empty if none can be read.
 
         The study overview page for the student has a school selector whose option values are the school ids.
         This is a best-effort lookup. It never signs in again.
         """
         try:
-            page = self._request("GET", f"{BASE_URL}/StudyOverview/Student/{student_id}", retry=False).text
+            page = (await self._request(
+                "GET", f"{BASE_URL}/StudyOverview/Student/{student_id}", retry=False
+            )).text
         except (VklassConnectionError, VklassAuthError) as err:
             _LOGGER.debug("School id discovery found nothing (%s), no sign-in is repeated", type(err).__name__)
             return []
@@ -464,24 +499,25 @@ class VklassClient:
         """Pick up a rotated session cookie from the response and tell the owner about it."""
         if self._cookie is None:
             return
-        values = [c.value for c in self._session.cookies if c.name == COOKIE_NAME]
-        if values and values[-1] != self._cookie:
-            self._cookie = values[-1]
+        jar_cookies = self._session.cookie_jar.filter_cookies(yarl.URL(BASE_URL))
+        morsel = jar_cookies.get(COOKIE_NAME)
+        if morsel is not None and morsel.value != self._cookie:
+            self._cookie = morsel.value
             if self._on_cookie_update is not None:
                 self._on_cookie_update(self._cookie)
 
-    def ping(self) -> None:
+    async def ping(self) -> None:
         """Keep the session alive. Uses the scoreboard, which the Vklass start page polls too."""
-        self.get_scoreboard()
+        await self.get_scoreboard()
 
-    def report_absence_today(self, student_id: int, now: datetime) -> str:
+    async def report_absence_today(self, student_id: int, now: datetime) -> str:
         """Report an absence for one child from now until the end of the day.
 
         Returns "reported" or "already_absent". Raises VklassConnectionError when the form
         cannot be used or when Vklass does not show the new report afterwards, so the caller
         never assumes success.
         """
-        page = self._request("GET", ABSENCE_URL).text
+        page = (await self._request("GET", ABSENCE_URL)).text
         if _covers(parse_absences(page), student_id, now):
             return "already_absent"
 
@@ -498,7 +534,7 @@ class VklassClient:
         if start.date() != now.date() or (window_max is not None and end > window_max):
             raise VklassConnectionError("The absence window for today is closed")
 
-        self._request(
+        await self._request(
             "POST",
             f"{BASE_URL}/Absence/Notify",
             data={
@@ -516,24 +552,24 @@ class VklassClient:
             },
         )
 
-        confirmed = parse_absences(self._request("GET", ABSENCE_URL).text)
+        confirmed = parse_absences((await self._request("GET", ABSENCE_URL)).text)
         if not _covers(confirmed, student_id, now):
             raise VklassConnectionError("Vklass did not confirm the absence report")
         return "reported"
 
-    def get_absences(self) -> dict[int, list[dict[str, Any]]]:
+    async def get_absences(self) -> dict[int, list[dict[str, Any]]]:
         """Return current and upcoming absence reports per student id (read-only)."""
-        page = self._request("GET", ABSENCE_URL).text
+        page = (await self._request("GET", ABSENCE_URL)).text
         parsed = parse_absences(page)
         _LOGGER.debug("Absences: %d students with reports", len(parsed))
         return parsed
 
-    def get_scoreboard(self) -> dict[str, Any]:
+    async def get_scoreboard(self) -> dict[str, Any]:
         """Return unread counters, e.g. {"notifications": 0, "messages": 0}."""
-        response = self._request(
+        response = await self._request(
             "GET",
             SCOREBOARD_URL,
-            params={"X-Requested-With": "XMLHttpRequest", "_": int(datetime.now().timestamp() * 1000)},
+            params={"X-Requested-With": "XMLHttpRequest", "_": str(int(datetime.now().timestamp() * 1000))},
         )
         try:
             data = response.json()
@@ -773,13 +809,14 @@ def _covers(absences: dict[int, list[dict[str, Any]]], student_id: int, now: dat
 
 
 def client_for_data(
+    session: aiohttp.ClientSession,
     data: Mapping[str, Any],
     on_cookie_update: Callable[[str], None] | None = None,
 ) -> VklassClient:
     """Build a client from config entry data, using either a cookie or username and password."""
     if data.get(CONF_AUTH_METHOD) == AUTH_COOKIE:
-        return VklassClient(cookie=data[DATA_COOKIE], on_cookie_update=on_cookie_update)
-    return VklassClient(data[DATA_USERNAME], data[DATA_PASSWORD])
+        return VklassClient(session, cookie=data[DATA_COOKIE], on_cookie_update=on_cookie_update)
+    return VklassClient(session, data[DATA_USERNAME], data[DATA_PASSWORD])
 
 
 DATA_STUDENT_RE = re.compile(r'[\w-]*student[\w-]*="(\d+)"', re.I)
