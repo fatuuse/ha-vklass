@@ -1,3 +1,25 @@
+## 0.4.3
+
+- Repairs: when the Vklass login has expired, Home Assistant now shows a Repairs issue ("Vklass login has expired") in addition to starting re-authentication. The issue is removed when the next refresh works.
+- Translations: the `set_care_day` service name, description and fields now come from `strings.json` and the translation files (English and Swedish). The names and descriptions were removed from `services.yaml`, which now only holds the selectors.
+- Typing: fewer `Any`. Time callbacks take `datetime`, sensor values use Home Assistant's `StateType`, and the options form is typed.
+- Added `quality_scale.yaml`: a cautious first self-assessment against the Integration Quality Scale. Items not clearly in place are marked `todo`.
+
+## 0.4.2
+
+- Errors shown to the user (absence button, `set_care_day` service) are now translatable, in English and Swedish, through an `exceptions` section in `strings.json` and the translation files.
+- Code: Python 3.13 is now the single supported version (Home Assistant requires it). CI runs on 3.13, `requires-python` is `>=3.13`, and `hacs.json` asks for Home Assistant 2024.12.0.
+- Code: mypy passes. `summarize_absences` handles a missing student id, the absent-now sensor may be unknown, and the menu day list is typed.
+- Lint: the whole repository is formatted with `ruff format`, and `ruff check` is clean.
+- Removed the stray `config_flow.py` and `sensor.py` copies from the repository root.
+- Tests: new offline tests for diagnostics (no names, ids or credentials), the `set_care_day` service (admin check, unknown student, connection error) and both buttons. Translation tests now also check the `exceptions` keys and that `strings.json` equals `en.json`.
+
+## 0.4.1
+
+- Fix: setup failed with `AttributeError: 'mappingproxy' object has no attribute 'update'`. aiohttp's session headers are read-only, so the User-Agent is now sent with each request.
+- Lint: Ruff passes. Naive local datetimes are intentional and documented in `pyproject.toml`.
+- Tests: the test suite now matches the aiohttp client (async tests, `_fakeaio.py`, read-only session headers like aiohttp), with a regression test for the setup crash. `pytest-asyncio` and `aiohttp` added to the test dependency group.
+
 ## 0.4.0
 
 - Security: the set_care_day service now requires an administrator when called by a user (CWE-862). Automations and scripts are still allowed.
