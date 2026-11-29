@@ -1,17 +1,25 @@
 [project]
 name = "vklass"
 version = "0.0.0"
-requires-python = ">=3.11"
+requires-python = ">=3.13"
 
 [dependency-groups]
 test = [
     "ruff",
     "mypy",
     "pytest",
+    "pytest-asyncio",
+    "aiohttp",
 ]
 
 [tool.ruff]
 target-version = "py313"
+
+[tool.ruff.lint.per-file-ignores]
+# Vklass publishes school times as local wall-clock time without a zone, so the
+# integration deliberately works with naive local datetimes (see summaries.py).
+"custom_components/vklass/*.py" = ["DTZ005", "DTZ007"]
+"tests/*.py" = ["DTZ001", "DTZ011"]
 
 [tool.mypy]
 python_version = "3.13"
