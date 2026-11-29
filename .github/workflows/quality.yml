@@ -1,5 +1,6 @@
 name: Code Quality
-
+permissions:
+  contents: read
 on:
   push:
     branches: [main]
@@ -13,10 +14,10 @@ jobs:
       - uses: astral-sh/setup-uv@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.11"
 
       - name: Install dependencies
-        run: uv sync --group dev
+        run: uv sync --group test
 
       - name: Ruff lint
         run: uv run ruff check .
