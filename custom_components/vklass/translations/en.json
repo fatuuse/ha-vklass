@@ -150,5 +150,64 @@
         "name": "Update"
       }
     }
+  },
+  "exceptions": {
+    "login_rejected": {
+      "message": "Vklass rejected the login. Re-authenticate the integration."
+    },
+    "absence_report_failed": {
+      "message": "Could not report absence: {error}"
+    },
+    "absence_already_reported": {
+      "message": "An absence is already reported for this child right now."
+    },
+    "student_not_found": {
+      "message": "No loaded Vklass account has a child with that student id."
+    },
+    "set_care_day_failed": {
+      "message": "Could not set the care day: {error}"
+    }
+  },
+  "issues": {
+    "session_expired": {
+      "title": "Vklass login has expired",
+      "description": "Home Assistant can no longer sign in to Vklass. Open the Vklass integration and re-authenticate it. The issue disappears when the next refresh works."
+    }
+  },
+  "services": {
+    "set_care_day": {
+      "name": "Set care day",
+      "description": "Save the care times for one child on one day. Changes what the school sees, so use it deliberately.",
+      "fields": {
+        "student_id": {
+          "name": "Student id",
+          "description": "The child's student id, as shown on the Vklass care schedule."
+        },
+        "school_id": {
+          "name": "School id",
+          "description": "The school id of the child's care schedule."
+        },
+        "date": {
+          "name": "Date",
+          "description": "The day to change."
+        },
+        "start": {
+          "name": "Start time",
+          "description": "Format HH:MM."
+        },
+        "end": {
+          "name": "End time",
+          "description": "Format HH:MM."
+        },
+        "on_leave": {
+          "name": "On leave",
+          "description": "Mark the child as on leave this day."
+        },
+        "message": {
+          "name": "Message to staff",
+          "description": "Visible to the staff at the care schedule."
+        }
+      }
+    }
   }
 }
