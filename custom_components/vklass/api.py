@@ -1,4 +1,5 @@
 """Client for the (unofficial) Vklass web endpoints."""
+
 from __future__ import annotations
 
 import asyncio
@@ -43,18 +44,26 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
-TOKEN_RE = re.compile(r'<input name="__RequestVerificationToken" type="hidden" value="([^"]*)" />')
+TOKEN_RE = re.compile(
+    r'<input name="__RequestVerificationToken" type="hidden" value="([^"]*)" />'
+)
 CHILD_CARD_RE = re.compile(
     r'<div class="vk-student-card">([\s\S.]*?)'
-    r'(?:</div>\r\n\t\t\t\t\t\r\n\r\n|</div>\r\n\t\t\t</vkau-swipe>)'
+    r"(?:</div>\r\n\t\t\t\t\t\r\n\r\n|</div>\r\n\t\t\t</vkau-swipe>)"
 )
 NAME_RE = re.compile(r"<h2.*>(.*?)</h2>")
 CARETIME_RE = re.compile(
     r'<a class="vk-link" href="#/CareSchedule/Overview">.*?<span class="vk-link__text">(.*?)</span>'
 )
-CHECK_RE = re.compile(r'<div class="vk-flex vk-flex--v-align-center">.*<span class="text-bold">(.*?)</span>.*</div>')
-ID_RE = re.compile(r'<a class="vk-link" href="#/Calendar/Schedule\?date=.*&amp;studentIds=(.*?)">')
-FOOD_RE = re.compile(r'<div class="vk-student-card__day" (?:[^>]*)><h3>([^>]*)</h3>.*?(?=<ul)(.*?(?=</div>))')
+CHECK_RE = re.compile(
+    r'<div class="vk-flex vk-flex--v-align-center">.*<span class="text-bold">(.*?)</span>.*</div>'
+)
+ID_RE = re.compile(
+    r'<a class="vk-link" href="#/Calendar/Schedule\?date=.*&amp;studentIds=(.*?)">'
+)
+FOOD_RE = re.compile(
+    r'<div class="vk-student-card__day" (?:[^>]*)><h3>([^>]*)</h3>.*?(?=<ul)(.*?(?=</div>))'
+)
 LI_RE = re.compile(r"<li>(.*?)</li>")
 TAG_RE = re.compile(r"<[^>]+>")
 NEWS_RE = re.compile(r"news-feed-model', '(\{.*?\})', '")
@@ -76,7 +85,9 @@ def _parse_food(block: str) -> dict[str, list[str]]:
     """Return {day header: [menu items]} for one child card."""
     menu: dict[str, list[str]] = {}
     for day, body in FOOD_RE.findall(block):
-        items = [html.unescape(TAG_RE.sub("", li)).strip() for li in LI_RE.findall(body)]
+        items = [
+            html.unescape(TAG_RE.sub("", li)).strip() for li in LI_RE.findall(body)
+        ]
         menu[html.unescape(day).strip()] = [item for item in items if item]
     return menu
 
@@ -121,7 +132,6 @@ class VklassClient:
         self._cookie = cookie
         self._on_cookie_update = on_cookie_update
         self._session = session
-        self._session.headers.update({"User-Agent": USER_AGENT})
         self._timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)
         self._lock = asyncio.Lock()
         self._authenticated = False
@@ -148,7 +158,10 @@ class VklassClient:
 
     async def _fetch_raw(self, method: str, url: str, **kwargs: Any) -> _Response:
         """One HTTP round trip. Reads the whole body while the connection is open, then releases it."""
-        async with self._session.request(method, url, timeout=self._timeout, **kwargs) as resp:
+        headers = {"User-Agent": USER_AGENT, **(kwargs.pop("headers", None) or {})}
+        async with self._session.request(
+            method, url, timeout=self._timeout, headers=headers, **kwargs
+        ) as resp:
             return _Response(resp.status, await resp.text(), dict(resp.headers))
 
     async def _login(self) -> None:
@@ -162,7 +175,9 @@ class VklassClient:
         try:
             page = await self._fetch_raw("GET", LOGIN_PAGE)
         except aiohttp.ClientError as err:
-            _LOGGER.debug("Login failed: could not reach the login page (%s)", type(err).__name__)
+            _LOGGER.debug(
+                "Login failed: could not reach the login page (%s)", type(err).__name__
+            )
             raise VklassConnectionError(str(err)) from err
         if page.status_code != 200:
             _LOGGER.debug("Login failed: login page returned HTTP %s", page.status_code)
@@ -187,7 +202,10 @@ class VklassClient:
                 allow_redirects=False,
             )
         except aiohttp.ClientError as err:
-            _LOGGER.debug("Login failed: the sign-in request could not be sent (%s)", type(err).__name__)
+            _LOGGER.debug(
+                "Login failed: the sign-in request could not be sent (%s)",
+                type(err).__name__,
+            )
             raise VklassConnectionError(str(err)) from err
 
         if response.status_code == 302:
@@ -197,12 +215,15 @@ class VklassClient:
                 # The browser follows this redirect, and that is what sets the site session
                 target = urljoin(LOGIN_SIGNIN, location)
                 try:
-                    followed = await self._fetch_raw("GET", target, allow_redirects=True)
+                    followed = await self._fetch_raw(
+                        "GET", target, allow_redirects=True
+                    )
                 except aiohttp.ClientError as err:
                     raise VklassConnectionError(str(err)) from err
                 _LOGGER.debug(
                     "Login: followed the sign-in redirect to %s (HTTP %s)",
-                    _path(target), followed.status_code,
+                    _path(target),
+                    followed.status_code,
                 )
             self._authenticated = True
             self._last_login = time.monotonic()
@@ -217,13 +238,19 @@ class VklassClient:
         _LOGGER.debug("Login failed: sign-in returned HTTP %s", response.status_code)
         raise VklassConnectionError(f"Login returned HTTP {response.status_code}")
 
-    async def _request(self, method: str, url: str, *, retry: bool = True, **kwargs: Any) -> _Response:
+    async def _request(
+        self, method: str, url: str, *, retry: bool = True, **kwargs: Any
+    ) -> _Response:
         async with self._lock:
             return await self._request_unlocked(method, url, retry=retry, **kwargs)
 
-    async def _request_unlocked(self, method: str, url: str, *, retry: bool = True, **kwargs: Any) -> _Response:
+    async def _request_unlocked(
+        self, method: str, url: str, *, retry: bool = True, **kwargs: Any
+    ) -> _Response:
         try:
-            response = await self._fetch_raw(method, url, allow_redirects=False, **kwargs)
+            response = await self._fetch_raw(
+                method, url, allow_redirects=False, **kwargs
+            )
         except aiohttp.ClientError as err:
             raise VklassConnectionError(str(err)) from err
 
@@ -233,25 +260,35 @@ class VklassClient:
                 if self._cookie is None and time.monotonic() - self._last_login < 30:
                     _LOGGER.debug(
                         "Session check: HTTP %s on %s right after a sign-in. Not signing in again",
-                        response.status_code, _path(url),
+                        response.status_code,
+                        _path(url),
                     )
                     raise VklassConnectionError(
                         "The session did not hold after sign-in. See the debug log for details"
                     )
                 _LOGGER.debug(
                     "Session check: %s on %s returned HTTP %s, logging in again",
-                    method, _path(url), response.status_code,
+                    method,
+                    _path(url),
+                    response.status_code,
                 )
                 await self._login()
                 return await self._request_unlocked(method, url, retry=False, **kwargs)
             if response.status_code in (302, 401, 403) and self._cookie is not None:
                 _LOGGER.debug(
                     "Session check failed: the cookie was refused on %s (HTTP %s), re-authentication is needed",
-                    _path(url), response.status_code,
+                    _path(url),
+                    response.status_code,
                 )
                 raise VklassAuthError("The Vklass session cookie has expired")
             raise VklassConnectionError(f"{url} returned HTTP {response.status_code}")
-        _LOGGER.debug("%s %s (HTTP %s, %d characters)", method, _path(url), response.status_code, len(response.text))
+        _LOGGER.debug(
+            "%s %s (HTTP %s, %d characters)",
+            method,
+            _path(url),
+            response.status_code,
+            len(response.text),
+        )
         self._sync_cookie()
         return response
 
@@ -265,9 +302,13 @@ class VklassClient:
         try:
             children = self._parse_children(page)
         except (ValueError, IndexError, AttributeError) as err:
-            raise VklassConnectionError("Could not parse the Vklass welcome page") from err
+            raise VklassConnectionError(
+                "Could not parse the Vklass welcome page"
+            ) from err
         if not children:
-            raise VklassNoChildrenError("No children found on the Vklass welcome page. The page may have changed.")
+            raise VklassNoChildrenError(
+                "No children found on the Vklass welcome page. The page may have changed."
+            )
         return children
 
     def _parse_children(self, page: str) -> dict[str, dict[str, Any]]:
@@ -287,7 +328,9 @@ class VklassClient:
                 "name": html.unescape(names[0]).strip(),
                 "id": student_id,
                 "school_id": None,
-                "caretime": caretime[0].replace("&#x2013;", "-").replace(" ", "") if caretime else None,
+                "caretime": caretime[0].replace("&#x2013;", "-").replace(" ", "")
+                if caretime
+                else None,
                 "check": html.unescape(check[0]) if check else None,
                 "food": _parse_food(block),
             }
@@ -308,6 +351,7 @@ class VklassClient:
 
         _LOGGER.debug("Found %d children on the welcome page", len(children))
         return children
+
     # end of _parse_children – the VklassConnectionError catch is in get_children
 
     async def get_news(self) -> list[dict[str, Any]]:
@@ -319,9 +363,13 @@ class VklassClient:
         page = (await self._request("GET", NEWS_URL)).text
         articles = _articles_from_news_page(page)
         if articles is None:
-            articles = _articles_from_welcome((await self._request("GET", HOME_URL)).text)
+            articles = _articles_from_welcome(
+                (await self._request("GET", HOME_URL)).text
+            )
             if articles is None:
-                _LOGGER.warning("Could not find news data on the Vklass news page or the welcome page")
+                _LOGGER.warning(
+                    "Could not find news data on the Vklass news page or the welcome page"
+                )
                 return []
 
         cutoff = (datetime.now() - timedelta(days=NEWS_DAYS)).date()
@@ -338,21 +386,32 @@ class VklassClient:
         return news
 
     async def get_calendar(
-        self, student_id: int, start: datetime | None = None, end: datetime | None = None
+        self,
+        student_id: int,
+        start: datetime | None = None,
+        end: datetime | None = None,
     ) -> list[dict[str, Any]]:
         """Return events for one student in a time window.
 
         Defaults to midnight today plus CALENDAR_DAYS. Times are sent with the local UTC offset.
         """
         if start is None:
-            start = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+            start = (
+                datetime.now()
+                .astimezone()
+                .replace(hour=0, minute=0, second=0, microsecond=0)
+            )
         if end is None:
             end = start + timedelta(days=CALENDAR_DAYS)
 
         response = await self._request(
             "POST",
             CALENDAR_URL,
-            data={"students": student_id, "start": start.isoformat(), "end": end.isoformat()},
+            data={
+                "students": student_id,
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+            },
             headers={"Accept": "text/html"},
         )
         try:
@@ -375,19 +434,23 @@ class VklassClient:
             if start_iso is None:
                 continue
             class_name = raw.get("className") or ""
-            events.append({
-                "title": raw.get("title"),
-                "code": html.unescape(TAG_RE.sub("", raw.get("text") or "")).strip(),
-                "start": start_iso,
-                "end": to_iso(raw.get("end")),
-                "event_type": raw.get("eventType"),
-                "class_name": class_name,
-                "category": CATEGORY_BY_CLASS.get(class_name)
-                or CATEGORY_BY_EVENT_TYPE.get(raw.get("eventType"), "other"),
-                "location": raw.get("location") or None,
-                "cancelled": bool(raw.get("cancelled")),
-                "all_day": bool(raw.get("allDay")),
-            })
+            events.append(
+                {
+                    "title": raw.get("title"),
+                    "code": html.unescape(
+                        TAG_RE.sub("", raw.get("text") or "")
+                    ).strip(),
+                    "start": start_iso,
+                    "end": to_iso(raw.get("end")),
+                    "event_type": raw.get("eventType"),
+                    "class_name": class_name,
+                    "category": CATEGORY_BY_CLASS.get(class_name)
+                    or CATEGORY_BY_EVENT_TYPE.get(raw.get("eventType"), "other"),
+                    "location": raw.get("location") or None,
+                    "cancelled": bool(raw.get("cancelled")),
+                    "all_day": bool(raw.get("allDay")),
+                }
+            )
         _LOGGER.debug("Calendar: %d events in the requested window", len(events))
         return events
 
@@ -435,10 +498,14 @@ class VklassClient:
         except (ValueError, AttributeError) as err:
             raise VklassConnectionError("Vklass did not confirm the change") from err
         if alert.get("contextCssClass") != "success":
-            raise VklassConnectionError(alert.get("message") or "Vklass did not save the change")
+            raise VklassConnectionError(
+                alert.get("message") or "Vklass did not save the change"
+            )
         _LOGGER.debug("Care day saved for one child")
 
-    async def get_care_days(self, from_date: date) -> dict[int, dict[str, dict[str, Any]]]:
+    async def get_care_days(
+        self, from_date: date
+    ) -> dict[int, dict[str, dict[str, Any]]]:
         """Care schedule for the weeks from a Monday, as the overview page loads them when you ask for more weeks."""
         response = await self._request(
             "GET",
@@ -456,16 +523,24 @@ class VklassClient:
 
     async def get_grades(self, student_id: int, school_id: int) -> dict[str, Any]:
         """Return grades per subject and term, plus merit values, for one student."""
-        page = (await self._request(
-            "GET",
-            f"{BASE_URL}/StudyOverview/Grades/{student_id}",
-            params={"school": str(school_id), "X-Requested-With": "XMLHttpRequest"},
-        )).text
+        page = (
+            await self._request(
+                "GET",
+                f"{BASE_URL}/StudyOverview/Grades/{student_id}",
+                params={"school": str(school_id), "X-Requested-With": "XMLHttpRequest"},
+            )
+        ).text
         parsed = parse_grades(page)
-        _LOGGER.debug("Grades: %d subjects, %d merit values", len(parsed["subjects"]), len(parsed["merit"]))
+        _LOGGER.debug(
+            "Grades: %d subjects, %d merit values",
+            len(parsed["subjects"]),
+            len(parsed["merit"]),
+        )
         return parsed
 
-    async def get_courses(self, student_id: int, school_id: int | None = None) -> dict[str, Any]:
+    async def get_courses(
+        self, student_id: int, school_id: int | None = None
+    ) -> dict[str, Any]:
         """Return subjects with judgements, attendance and criteria for one student.
 
         Without school_id the server picks the student's school, which is how school ids are discovered.
@@ -473,7 +548,11 @@ class VklassClient:
         params: dict[str, Any] = {"X-Requested-With": "XMLHttpRequest"}
         if school_id is not None:
             params["school"] = str(school_id)
-        page = (await self._request("GET", f"{BASE_URL}/StudyOverview/Courses/{student_id}", params=params)).text
+        page = (
+            await self._request(
+                "GET", f"{BASE_URL}/StudyOverview/Courses/{student_id}", params=params
+            )
+        ).text
         parsed = parse_courses(page)
         _LOGGER.debug("Courses: %d subjects", len(parsed["courses"]))
         return parsed
@@ -485,11 +564,16 @@ class VklassClient:
         This is a best-effort lookup. It never signs in again.
         """
         try:
-            page = (await self._request(
-                "GET", f"{BASE_URL}/StudyOverview/Student/{student_id}", retry=False
-            )).text
+            page = (
+                await self._request(
+                    "GET", f"{BASE_URL}/StudyOverview/Student/{student_id}", retry=False
+                )
+            ).text
         except (VklassConnectionError, VklassAuthError) as err:
-            _LOGGER.debug("School id discovery found nothing (%s), no sign-in is repeated", type(err).__name__)
+            _LOGGER.debug(
+                "School id discovery found nothing (%s), no sign-in is repeated",
+                type(err).__name__,
+            )
             return []
         ids = parse_school_ids(page)
         _LOGGER.debug("School id discovery: %d school(s) found", len(ids))
@@ -528,7 +612,9 @@ class VklassClient:
         maximum = _hidden_value(page, "Notify_MaximumEndDateTime")
 
         window_min = datetime.strptime(minimum, "%Y-%m-%d %H:%M:%S") if minimum else now
-        window_max = datetime.strptime(maximum, "%Y-%m-%d %H:%M:%S") if maximum else None
+        window_max = (
+            datetime.strptime(maximum, "%Y-%m-%d %H:%M:%S") if maximum else None
+        )
         start = max(now.replace(second=0, microsecond=0), window_min)
         end = now.replace(hour=23, minute=59, second=0, microsecond=0)
         if start.date() != now.date() or (window_max is not None and end > window_max):
@@ -569,13 +655,18 @@ class VklassClient:
         response = await self._request(
             "GET",
             SCOREBOARD_URL,
-            params={"X-Requested-With": "XMLHttpRequest", "_": str(int(datetime.now().timestamp() * 1000))},
+            params={
+                "X-Requested-With": "XMLHttpRequest",
+                "_": str(int(datetime.now().timestamp() * 1000)),
+            },
         )
         try:
             data = response.json()
         except ValueError as err:
             # A login page instead of JSON means the session has expired
-            raise VklassAuthError("Scoreboard did not return JSON; the session has probably expired") from err
+            raise VklassAuthError(
+                "Scoreboard did not return JSON; the session has probably expired"
+            ) from err
         if not isinstance(data, dict):
             raise VklassConnectionError("Unexpected scoreboard format")
         _LOGGER.debug("Scoreboard: keys %s", sorted(data))
@@ -599,7 +690,11 @@ def parse_care_schedule(page: str) -> dict[int, dict[str, Any]]:
     model = None
     last_err: Exception | None = None
     # Three increasingly forgiving decode strategies.
-    for candidate in [raw, raw.replace("\\'", "'"), raw.replace("\\'", "'").replace("\\n", "\n")]:
+    for candidate in [
+        raw,
+        raw.replace("\\'", "'"),
+        raw.replace("\\'", "'").replace("\\n", "\n"),
+    ]:
         try:
             model = json.loads(candidate)
             break
@@ -609,7 +704,8 @@ def parse_care_schedule(page: str) -> dict[int, dict[str, Any]]:
         # Log only byte length and error type - never raw content (CWE-532).
         _LOGGER.debug(
             "Care schedule JSON decode failed (%d bytes): %s",
-            len(raw), last_err,
+            len(raw),
+            last_err,
         )
         raise VklassConnectionError("Could not decode care schedule data")
     _LOGGER.debug(
@@ -618,28 +714,34 @@ def parse_care_schedule(page: str) -> dict[int, dict[str, Any]]:
     )
 
     try:
-        closed_by_school = {int(k): set(v) for k, v in (model.get("schoolClosedData") or {}).items()}
-        holidays_by_school = {int(k): v for k, v in (model.get("schoolHolidayData") or {}).items()}
-    
+        closed_by_school = {
+            int(k): set(v) for k, v in (model.get("schoolClosedData") or {}).items()
+        }
+        holidays_by_school = {
+            int(k): v for k, v in (model.get("schoolHolidayData") or {}).items()
+        }
+
         children: dict[int, dict[str, Any]] = {}
         for item in model.get("childInSchoolItems") or []:
             student_id = item["student"]["id"]
             school_id = item["schoolId"]
             holiday_state = item.get("holidayData") or {}
-    
+
             holidays = []
             for holiday in holidays_by_school.get(school_id, []):
                 key = str(holiday.get("holidayId"))
                 if key in holiday_state:
-                    holidays.append({
-                        "name": holiday.get("name"),
-                        "start": holiday.get("startDate"),
-                        "end": holiday.get("endDate"),
-                        "confirm_by": holiday.get("confirmationDeadlineDate"),
-                        "confirmed": bool(holiday_state[key].get("isConfirmed")),
-                    })
+                    holidays.append(
+                        {
+                            "name": holiday.get("name"),
+                            "start": holiday.get("startDate"),
+                            "end": holiday.get("endDate"),
+                            "confirm_by": holiday.get("confirmationDeadlineDate"),
+                            "confirmed": bool(holiday_state[key].get("isConfirmed")),
+                        }
+                    )
             children[student_id] = {"holidays": holidays, "schedule": {}}
-    
+
         for day in model.get("scheduleData") or []:
             student_id = day.get("studentId")
             if student_id not in children:
@@ -657,7 +759,10 @@ def parse_care_schedule(page: str) -> dict[int, dict[str, Any]]:
         raise VklassConnectionError("Could not parse care schedule data") from err
 
 
-GRADES_JSON_RE = re.compile(r"enhanceServerHtml\('results-gradeselementaryschool',.*?'(\{.*?\})',\s*'", re.DOTALL)
+GRADES_JSON_RE = re.compile(
+    r"enhanceServerHtml\('results-gradeselementaryschool',.*?'(\{.*?\})',\s*'",
+    re.DOTALL,
+)
 TERM_HEADER_RE = re.compile(r'order-by-property="gradeOrderTerm(\d)" text="([^"]*)"')
 MERIT_ROW_RE = re.compile(r"Meritvärde</div>(.*?)meritRowDetail", re.DOTALL)
 MERIT_CELL_RE = re.compile(r'vk-flex__item--narrow[^"]*">([^<]*)</div>')
@@ -674,39 +779,43 @@ def parse_grades(page: str) -> dict[str, Any]:
         raise VklassConnectionError("Could not decode grades data") from err
 
     try:
-            # Term labels come from the column headers, gradeTerm1..5 in chronological order
-            header_labels = {int(n): html.unescape(text) for n, text in TERM_HEADER_RE.findall(page)}
-            labels = [header_labels.get(i, f"Term {i}") for i in range(1, 6)]
+        # Term labels come from the column headers, gradeTerm1..5 in chronological order
+        header_labels = {
+            int(n): html.unescape(text) for n, text in TERM_HEADER_RE.findall(page)
+        }
+        labels = [header_labels.get(i, f"Term {i}") for i in range(1, 6)]
 
-            subjects: dict[str, dict[str, str]] = {}
-            for item in model.get("items") or []:
-                grades = {}
-                for i, label in enumerate(labels, start=1):
-                    value = (item.get(f"gradeTerm{i}") or "").strip()
-                    if value:
-                        grades[label] = value
-                subjects[item["subjectName"]] = grades
+        subjects: dict[str, dict[str, str]] = {}
+        for item in model.get("items") or []:
+            grades = {}
+            for i, label in enumerate(labels, start=1):
+                value = (item.get(f"gradeTerm{i}") or "").strip()
+                if value:
+                    grades[label] = value
+            subjects[item["subjectName"]] = grades
 
-            merit: dict[str, float] = {}
-            row = MERIT_ROW_RE.search(page)
-            if row:
-                for label, value in zip(labels, MERIT_CELL_RE.findall(row.group(1))):
-                    value = value.strip()
-                    if value and value != "-":
-                        try:
-                            merit[label] = float(value.replace(",", "."))
-                        except ValueError:
-                            pass
+        merit: dict[str, float] = {}
+        row = MERIT_ROW_RE.search(page)
+        if row:
+            for label, value in zip(labels, MERIT_CELL_RE.findall(row.group(1))):
+                value = value.strip()
+                if value and value != "-":
+                    try:
+                        merit[label] = float(value.replace(",", "."))
+                    except ValueError:
+                        pass
 
-            return {"terms": labels, "subjects": subjects, "merit": merit}
+        return {"terms": labels, "subjects": subjects, "merit": merit}
     except (ValueError, IndexError, AttributeError, KeyError) as err:
         raise VklassConnectionError("Could not parse grades data") from err
 
 
-COURSES_JSON_RE = re.compile(r"enhanceServerHtml\('studyoverview-courses',.*?'(\{.*?\})',\s*'", re.DOTALL)
+COURSES_JSON_RE = re.compile(
+    r"enhanceServerHtml\('studyoverview-courses',.*?'(\{.*?\})',\s*'", re.DOTALL
+)
 
 
-def _percent(value: Any) -> float | None:
+def _percent(value: object) -> float | None:
     """Turn "100 %" into 100.0."""
     if not value:
         return None
@@ -728,24 +837,30 @@ def parse_courses(page: str) -> dict[str, Any]:
         raise VklassConnectionError("Could not decode courses data") from err
 
     try:
-            courses: list[dict[str, Any]] = []
-            for item in (model.get("items") or []) + (model.get("inactiveItems") or []):
-                criterias = item.get("criterias") or {}
-                judgement = item.get("judgement") or None
-                date_str = item.get("date")
-                courses.append({
+        courses: list[dict[str, Any]] = []
+        for item in (model.get("items") or []) + (model.get("inactiveItems") or []):
+            criterias = item.get("criterias") or {}
+            judgement = item.get("judgement") or None
+            date_str = item.get("date")
+            courses.append(
+                {
                     "subject": item.get("subjectName"),
                     "active": bool(item.get("courseActive")),
                     "judgement": judgement,
                     # Vklass uses 0001-01-01 as "no date"
-                    "judgement_date": date_str if judgement and date_str and not date_str.startswith("0001") else None,
+                    "judgement_date": date_str
+                    if judgement and date_str and not date_str.startswith("0001")
+                    else None,
                     "judgement_author": item.get("judgementAuthorFullName"),
                     "published": bool(item.get("isPublished")),
-                    "attendance_percent": _percent(item.get("attendancePresentTimePercent")),
+                    "attendance_percent": _percent(
+                        item.get("attendancePresentTimePercent")
+                    ),
                     "criteria_achieved": criterias.get("achievedCriteriasCount"),
                     "criteria_total": criterias.get("totalCriteriasCount"),
-                })
-            return {"courses": courses, "school_id": model.get("schoolId")}
+                }
+            )
+        return {"courses": courses, "school_id": model.get("schoolId")}
     except (ValueError, IndexError, AttributeError, KeyError) as err:
         raise VklassConnectionError("Could not parse courses data") from err
 
@@ -765,22 +880,28 @@ def parse_absences(page: str) -> dict[int, list[dict[str, Any]]]:
         raise VklassConnectionError("Could not decode absence data") from err
 
     try:
-            result: dict[int, list[dict[str, Any]]] = {}
-            for raw in model.get("absences") or []:
-                try:
-                    start = datetime.strptime(raw["startDateTime"], "%Y-%m-%d %H:%M").isoformat()
-                    end = datetime.strptime(raw["endDateTime"], "%Y-%m-%d %H:%M").isoformat()
-                except (KeyError, TypeError, ValueError):
-                    continue
-                result.setdefault(raw.get("studentId"), []).append({
+        result: dict[int, list[dict[str, Any]]] = {}
+        for raw in model.get("absences") or []:
+            try:
+                start = datetime.strptime(
+                    raw["startDateTime"], "%Y-%m-%d %H:%M"
+                ).isoformat()
+                end = datetime.strptime(
+                    raw["endDateTime"], "%Y-%m-%d %H:%M"
+                ).isoformat()
+            except (KeyError, TypeError, ValueError):
+                continue
+            result.setdefault(raw.get("studentId"), []).append(
+                {
                     "id": raw.get("id"),
                     "start": start,
                     "end": end,
                     "type": raw.get("absenceType"),
                     "created": raw.get("created"),
                     "created_by": raw.get("createdBy"),
-                })
-            return result
+                }
+            )
+        return result
     except (ValueError, IndexError, AttributeError, KeyError) as err:
         raise VklassConnectionError("Could not parse absence data") from err
 
@@ -796,11 +917,15 @@ def _path(url: str) -> str:
 
 def _hidden_value(page: str, element_id: str) -> str | None:
     """Value of a hidden form input, found by its id."""
-    match = re.search(rf'id="{re.escape(element_id)}" name="[^"]*" value="([^"]*)"', page)
+    match = re.search(
+        rf'id="{re.escape(element_id)}" name="[^"]*" value="([^"]*)"', page
+    )
     return match.group(1) if match else None
 
 
-def _covers(absences: dict[int, list[dict[str, Any]]], student_id: int, now: datetime) -> bool:
+def _covers(
+    absences: dict[int, list[dict[str, Any]]], student_id: int, now: datetime
+) -> bool:
     """True if an absence report for the student is active at this moment."""
     return any(
         datetime.fromisoformat(a["start"]) <= now <= datetime.fromisoformat(a["end"])
@@ -815,7 +940,9 @@ def client_for_data(
 ) -> VklassClient:
     """Build a client from config entry data, using either a cookie or username and password."""
     if data.get(CONF_AUTH_METHOD) == AUTH_COOKIE:
-        return VklassClient(session, cookie=data[DATA_COOKIE], on_cookie_update=on_cookie_update)
+        return VklassClient(
+            session, cookie=data[DATA_COOKIE], on_cookie_update=on_cookie_update
+        )
     return VklassClient(session, data[DATA_USERNAME], data[DATA_PASSWORD])
 
 
@@ -852,10 +979,12 @@ def _news_entry(article: dict[str, Any]) -> dict[str, Any]:
     for f in article.get("files") or []:
         url = f.get("url")
         if url:
-            files.append({
-                "name": f.get("nameWithExtension") or f.get("name") or "Attachment",
-                "url": urljoin(BASE_URL + "/", url),
-            })
+            files.append(
+                {
+                    "name": f.get("nameWithExtension") or f.get("name") or "Attachment",
+                    "url": urljoin(BASE_URL + "/", url),
+                }
+            )
     return {
         "id": article.get("id"),
         "url": f"{BASE_URL}/Home/News/{article['id']}" if article.get("id") else None,
@@ -863,7 +992,9 @@ def _news_entry(article: dict[str, Any]) -> dict[str, Any]:
         "publish_date": article.get("publishDate"),
         "author": article.get("authorName"),
         "intro": article.get("introText"),
-        "text": html.unescape(TAG_RE.sub("", article.get("text") or "")).replace("\r\n", "\n").strip(),
+        "text": html.unescape(TAG_RE.sub("", article.get("text") or ""))
+        .replace("\r\n", "\n")
+        .strip(),
         "tags": article.get("tags"),
         "files": files[:5],
         "children": [c.get("name") for c in article.get("children") or []],
@@ -897,7 +1028,9 @@ CARE_LOAD_URL = f"{BASE_URL}/CareSchedule/LoadDays"
 
 def parse_care_days(model: dict[str, Any]) -> dict[int, dict[str, dict[str, Any]]]:
     """Schedule days per student id. Only the fields the integration uses are kept."""
-    closed_by_school = {int(k): set(v) for k, v in (model.get("schoolClosedData") or {}).items()}
+    closed_by_school = {
+        int(k): set(v) for k, v in (model.get("schoolClosedData") or {}).items()
+    }
     result: dict[int, dict[str, dict[str, Any]]] = {}
     for day in model.get("scheduleData") or []:
         student_id = day.get("studentId")
@@ -912,4 +1045,3 @@ def parse_care_days(model: dict[str, Any]) -> dict[int, dict[str, dict[str, Any]
             "message": (day.get("message") or "").strip() or None,
         }
     return result
-

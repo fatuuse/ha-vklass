@@ -1,4 +1,5 @@
 """Binary sensor platform for Vklass."""
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -20,7 +21,7 @@ from .entity import VklassChildEntity, async_track_child_removal
 
 @dataclass(frozen=True, kw_only=True)
 class VklassChildBinarySensorDescription(BinarySensorEntityDescription):
-    value_fn: Callable[[dict[str, Any]], bool]
+    value_fn: Callable[[dict[str, Any]], bool | None]
     attrs_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None
 
 
@@ -69,7 +70,7 @@ class VklassChildBinarySensor(VklassChildEntity, BinarySensorEntity):
         self.entity_description = description
 
     @property
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         return self.entity_description.value_fn(self.child)
 
     @property
@@ -85,8 +86,13 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     entities_by_child: dict[str, list] = {
-        key: [VklassChildBinarySensor(coordinator, entry, key, d) for d in CHILD_BINARY_SENSORS]
+        key: [
+            VklassChildBinarySensor(coordinator, entry, key, d)
+            for d in CHILD_BINARY_SENSORS
+        ]
         for key in coordinator.data["children"]
     }
-    async_add_entities(e for child_entities in entities_by_child.values() for e in child_entities)
+    async_add_entities(
+        e for child_entities in entities_by_child.values() for e in child_entities
+    )
     async_track_child_removal(coordinator, entry, entities_by_child)

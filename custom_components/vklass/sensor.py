@@ -1,4 +1,5 @@
 """Sensor platform for Vklass."""
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -14,6 +15,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import VklassConfigEntry
@@ -25,7 +27,7 @@ from .summaries import news_attributes
 
 @dataclass(frozen=True, kw_only=True)
 class VklassChildSensorDescription(SensorEntityDescription):
-    value_fn: Callable[[dict[str, Any]], Any]
+    value_fn: Callable[[dict[str, Any]], StateType]
     attrs_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None
 
 
@@ -55,7 +57,9 @@ CHILD_SENSORS: tuple[VklassChildSensorDescription, ...] = (
         translation_key="care_tomorrow",
         icon="mdi:calendar-arrow-right",
         value_fn=lambda c: (c.get("care_tomorrow") or {}).get("state"),
-        attrs_fn=lambda c: {k: v for k, v in (c.get("care_tomorrow") or {}).items() if k != "state"},
+        attrs_fn=lambda c: {
+            k: v for k, v in (c.get("care_tomorrow") or {}).items() if k != "state"
+        },
     ),
     VklassChildSensorDescription(
         key="absences_upcoming",
@@ -70,7 +74,10 @@ CHILD_SENSORS: tuple[VklassChildSensorDescription, ...] = (
         translation_key="menu",
         icon="mdi:silverware-fork-knife",
         value_fn=lambda c: c.get("menu_state"),
-        attrs_fn=lambda c: {"date": c.get("menu_date"), "days": c.get("menu_days") or []},
+        attrs_fn=lambda c: {
+            "date": c.get("menu_date"),
+            "days": c.get("menu_days") or [],
+        },
     ),
 )
 
@@ -81,13 +88,18 @@ GRADE_SENSORS: tuple[VklassChildSensorDescription, ...] = (
         translation_key="merit_value",
         icon="mdi:school",
         value_fn=lambda c: c.get("merit_value"),
-        attrs_fn=lambda c: {"term": c.get("merit_term"), "history": c.get("merit_history") or {}},
+        attrs_fn=lambda c: {
+            "term": c.get("merit_term"),
+            "history": c.get("merit_history") or {},
+        },
     ),
     VklassChildSensorDescription(
         key="current_grades",
         translation_key="current_grades",
         icon="mdi:format-list-numbered",
-        value_fn=lambda c: None if c.get("grade_term") is None else len(c.get("grades_current") or {}),
+        value_fn=lambda c: (
+            None if c.get("grade_term") is None else len(c.get("grades_current") or {})
+        ),
         attrs_fn=lambda c: {
             "term": c.get("grade_term"),
             "grades": c.get("grades_current") or {},
@@ -130,7 +142,7 @@ class VklassChildSensor(VklassChildEntity, SensorEntity):
         self.entity_description = description
 
     @property
-    def native_value(self) -> Any:
+    def native_value(self) -> StateType:
         return self.entity_description.value_fn(self.child)
 
     @property
@@ -170,7 +182,7 @@ class VklassNewsSensor(CoordinatorEntity[VklassCoordinator], SensorEntity):
 
 @dataclass(frozen=True, kw_only=True)
 class VklassServiceSensorDescription(SensorEntityDescription):
-    value_fn: Callable[[dict[str, Any]], Any]
+    value_fn: Callable[[dict[str, Any]], StateType]
 
 
 SERVICE_SENSORS: tuple[VklassServiceSensorDescription, ...] = (
@@ -218,7 +230,7 @@ class VklassServiceSensor(CoordinatorEntity[VklassCoordinator], SensorEntity):
         await self.coordinator.async_request_refresh()
 
     @property
-    def native_value(self) -> Any:
+    def native_value(self) -> StateType:
         return self.entity_description.value_fn(self.coordinator.data)
 
 
@@ -231,7 +243,7 @@ async def async_setup_entry(
     entities: list[SensorEntity] = [VklassNewsSensor(coordinator, entry)]
     entities.extend(VklassServiceSensor(coordinator, entry, d) for d in SERVICE_SENSORS)
     entities_by_child: dict[str, list] = {}
-    for child_name in coordinator.data["children"].keys():
+    for child_name in coordinator.data["children"]:
         # Grades and course judgements are always created. Their values stay unknown until a school id is known.
         descriptions = (*CHILD_SENSORS, *GRADE_SENSORS, *COURSE_SENSORS)
         child_entities = [

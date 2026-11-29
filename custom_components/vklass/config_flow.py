@@ -7,6 +7,7 @@ The same settings form is shown during setup and under Configure: school ids (fo
 automatically, choose when several are found), calendar categories and hiding
 multi-day all-day events.
 """
+
 from __future__ import annotations
 
 from typing import Any
@@ -14,7 +15,6 @@ from typing import Any
 import aiohttp
 import homeassistant.helpers.config_validation as cv
 import voluptuous as vol
-
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
@@ -54,25 +54,33 @@ from .const import (
 
 PASSWORD_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 
-METHOD_SCHEMA = vol.Schema({
-    vol.Required(CONF_AUTH_METHOD, default=AUTH_PASSWORD): SelectSelector(
-        SelectSelectorConfig(
-            options=[AUTH_PASSWORD, AUTH_COOKIE],
-            mode=SelectSelectorMode.LIST,
-            translation_key="auth_method",
-        )
-    ),
-})
-PASSWORD_SCHEMA = vol.Schema({
-    vol.Required(DATA_USERNAME): str,
-    vol.Required(DATA_PASSWORD): PASSWORD_SELECTOR,
-})
-COOKIE_SCHEMA = vol.Schema({
-    vol.Required(DATA_COOKIE): PASSWORD_SELECTOR,
-})
-REAUTH_PASSWORD_SCHEMA = vol.Schema({
-    vol.Required(DATA_PASSWORD): PASSWORD_SELECTOR,
-})
+METHOD_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_AUTH_METHOD, default=AUTH_PASSWORD): SelectSelector(
+            SelectSelectorConfig(
+                options=[AUTH_PASSWORD, AUTH_COOKIE],
+                mode=SelectSelectorMode.LIST,
+                translation_key="auth_method",
+            )
+        ),
+    }
+)
+PASSWORD_SCHEMA = vol.Schema(
+    {
+        vol.Required(DATA_USERNAME): str,
+        vol.Required(DATA_PASSWORD): PASSWORD_SELECTOR,
+    }
+)
+COOKIE_SCHEMA = vol.Schema(
+    {
+        vol.Required(DATA_COOKIE): PASSWORD_SELECTOR,
+    }
+)
+REAUTH_PASSWORD_SCHEMA = vol.Schema(
+    {
+        vol.Required(DATA_PASSWORD): PASSWORD_SELECTOR,
+    }
+)
 
 
 async def _prepare_children(client: VklassClient) -> dict[str, dict[str, Any]]:
@@ -91,7 +99,9 @@ async def _prepare_children(client: VklassClient) -> dict[str, dict[str, Any]]:
     return children
 
 
-async def _children_for_password(username: str, password: str) -> dict[str, dict[str, Any]]:
+async def _children_for_password(
+    username: str, password: str
+) -> dict[str, dict[str, Any]]:
     # A short-lived session, just for this one validation call.
     async with aiohttp.ClientSession() as session:
         client = VklassClient(session, username, password)
@@ -110,7 +120,9 @@ async def _validate_password(username: str, password: str) -> None:
         await VklassClient(session, username, password).login()
 
 
-def child_fields(children: dict[str, dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
+def child_fields(
+    children: dict[str, dict[str, Any]],
+) -> list[tuple[str, dict[str, Any]]]:
     """One form field per child, labelled with the child's name. Duplicate names get a number."""
     counts: dict[str, int] = {}
     fields: list[tuple[str, dict[str, Any]]] = []
@@ -130,38 +142,52 @@ def _entry_title(data: dict[str, Any]) -> str:
     return f"Vklass {username}" if username else "Vklass"
 
 
-def settings_schema(children: dict[str, dict[str, Any]], current: dict[str, Any]) -> vol.Schema:
+def settings_schema(
+    children: dict[str, dict[str, Any]], current: dict[str, Any]
+) -> vol.Schema:
     """The settings form, used during setup and under Configure."""
     current_ids: dict[str, int] = current.get(OPTION_SCHOOL_IDS, {})
-    current_categories = current.get(OPTION_CALENDAR_CATEGORIES, list(CALENDAR_CATEGORIES))
+    current_categories = current.get(
+        OPTION_CALENDAR_CATEGORIES, list(CALENDAR_CATEGORIES)
+    )
     current_hide = current.get(OPTION_HIDE_MULTIDAY_ALLDAY, False)
 
-    schema: dict[Any, Any] = {}
+    schema: dict[vol.Marker, object] = {}
     for field, child in child_fields(children):
         candidates = [str(c) for c in child.get("school_candidates") or []]
         chosen = current_ids.get(str(child["id"])) or child.get("school_id")
         suggested = str(chosen) if len(candidates) > 1 and chosen else chosen
         if len(candidates) > 1:
-            selector: Any = SelectSelector(
-                SelectSelectorConfig(options=candidates, mode=SelectSelectorMode.DROPDOWN)
+            selector: object = SelectSelector(
+                SelectSelectorConfig(
+                    options=candidates, mode=SelectSelectorMode.DROPDOWN
+                )
             )
         else:
             selector = cv.positive_int
-        schema[vol.Optional(field, description={"suggested_value": suggested})] = selector
+        schema[vol.Optional(field, description={"suggested_value": suggested})] = (
+            selector
+        )
 
-    schema[vol.Optional(OPTION_CALENDAR_CATEGORIES, default=current_categories)] = SelectSelector(
-        SelectSelectorConfig(
-            options=list(CALENDAR_CATEGORIES),
-            multiple=True,
-            mode=SelectSelectorMode.DROPDOWN,
-            translation_key=OPTION_CALENDAR_CATEGORIES,
+    schema[vol.Optional(OPTION_CALENDAR_CATEGORIES, default=current_categories)] = (
+        SelectSelector(
+            SelectSelectorConfig(
+                options=list(CALENDAR_CATEGORIES),
+                multiple=True,
+                mode=SelectSelectorMode.DROPDOWN,
+                translation_key=OPTION_CALENDAR_CATEGORIES,
+            )
         )
     )
-    schema[vol.Optional(OPTION_HIDE_MULTIDAY_ALLDAY, default=current_hide)] = BooleanSelector()
+    schema[vol.Optional(OPTION_HIDE_MULTIDAY_ALLDAY, default=current_hide)] = (
+        BooleanSelector()
+    )
     return vol.Schema(schema)
 
 
-def settings_from_input(children: dict[str, dict[str, Any]], user_input: dict[str, Any]) -> dict[str, Any]:
+def settings_from_input(
+    children: dict[str, dict[str, Any]], user_input: dict[str, Any]
+) -> dict[str, Any]:
     """Turn submitted settings into config entry options."""
     school_ids: dict[str, int] = {}
     for field, child in child_fields(children):
@@ -170,26 +196,34 @@ def settings_from_input(children: dict[str, dict[str, Any]], user_input: dict[st
             school_ids[str(child["id"])] = int(value)
     return {
         OPTION_SCHOOL_IDS: school_ids,
-        OPTION_CALENDAR_CATEGORIES: user_input.get(OPTION_CALENDAR_CATEGORIES, list(CALENDAR_CATEGORIES)),
-        OPTION_HIDE_MULTIDAY_ALLDAY: bool(user_input.get(OPTION_HIDE_MULTIDAY_ALLDAY, False)),
+        OPTION_CALENDAR_CATEGORIES: user_input.get(
+            OPTION_CALENDAR_CATEGORIES, list(CALENDAR_CATEGORIES)
+        ),
+        OPTION_HIDE_MULTIDAY_ALLDAY: bool(
+            user_input.get(OPTION_HIDE_MULTIDAY_ALLDAY, False)
+        ),
     }
 
 
-class VklassConfigFlow(ConfigFlow, domain=DOMAIN):
+class VklassConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]
     VERSION = 1
 
     def __init__(self) -> None:
         self._data: dict[str, Any] = {}
         self._children: dict[str, dict[str, Any]] = {}
 
-    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         if user_input is not None:
             if user_input[CONF_AUTH_METHOD] == AUTH_COOKIE:
                 return await self.async_step_cookie()
             return await self.async_step_password()
         return self.async_show_form(step_id="user", data_schema=METHOD_SCHEMA)
 
-    async def async_step_password(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_password(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
 
         if user_input is not None:
@@ -208,13 +242,21 @@ class VklassConfigFlow(ConfigFlow, domain=DOMAIN):
             except VklassConnectionError:
                 errors["base"] = "cannot_connect"
             else:
-                self._data = {CONF_AUTH_METHOD: AUTH_PASSWORD, DATA_USERNAME: username, DATA_PASSWORD: password}
+                self._data = {
+                    CONF_AUTH_METHOD: AUTH_PASSWORD,
+                    DATA_USERNAME: username,
+                    DATA_PASSWORD: password,
+                }
                 self._children = children
                 return await self.async_step_settings()
 
-        return self.async_show_form(step_id="password", data_schema=PASSWORD_SCHEMA, errors=errors)
+        return self.async_show_form(
+            step_id="password", data_schema=PASSWORD_SCHEMA, errors=errors
+        )
 
-    async def async_step_cookie(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_cookie(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
 
         if user_input is not None:
@@ -229,7 +271,9 @@ class VklassConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors["base"] = "cannot_connect"
             else:
                 # The student ids identify the account, so the same account cannot be added twice.
-                ids = sorted(str(c["id"]) for c in children.values() if c["id"] is not None)
+                ids = sorted(
+                    str(c["id"]) for c in children.values() if c["id"] is not None
+                )
                 if not ids:
                     errors["base"] = "no_children"
                 else:
@@ -239,9 +283,13 @@ class VklassConfigFlow(ConfigFlow, domain=DOMAIN):
                     self._children = children
                     return await self.async_step_settings()
 
-        return self.async_show_form(step_id="cookie", data_schema=COOKIE_SCHEMA, errors=errors)
+        return self.async_show_form(
+            step_id="cookie", data_schema=COOKIE_SCHEMA, errors=errors
+        )
 
-    async def async_step_settings(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_settings(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         if user_input is not None:
             return self.async_create_entry(
                 title=_entry_title(self._data),
@@ -303,13 +351,17 @@ class VklassOptionsFlow(OptionsFlow):
             return {}
         return runtime.data.get("children", {})
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         children = self._children()
         if user_input is not None:
             options = settings_from_input(children, user_input)
             if not children:
                 # No school fields were shown, so keep the school ids that are already stored.
-                options[OPTION_SCHOOL_IDS] = dict(self.config_entry.options.get(OPTION_SCHOOL_IDS, {}))
+                options[OPTION_SCHOOL_IDS] = dict(
+                    self.config_entry.options.get(OPTION_SCHOOL_IDS, {})
+                )
             return self.async_create_entry(title="", data=options)
         return self.async_show_form(
             step_id="init",

@@ -2,6 +2,7 @@
 
 Kept out of __init__.py so async_setup_entry stays thin.
 """
+
 from __future__ import annotations
 
 import logging
@@ -48,7 +49,9 @@ async def _handle_set_care_day(hass: HomeAssistant, call: ServiceCall) -> None:
         if any(child.get("id") == student_id for child in children.values()):
             break
     else:
-        raise HomeAssistantError("No loaded Vklass account has a child with that student id")
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="student_not_found"
+        )
 
     try:
         await coordinator.client.set_care_day(
@@ -61,7 +64,11 @@ async def _handle_set_care_day(hass: HomeAssistant, call: ServiceCall) -> None:
             call.data["message"],
         )
     except VklassConnectionError as err:
-        raise HomeAssistantError(str(err)) from err
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="set_care_day_failed",
+            translation_placeholders={"error": str(err)},
+        ) from err
     await coordinator.async_request_refresh()
 
 
@@ -73,4 +80,6 @@ def async_register_services(hass: HomeAssistant) -> None:
     async def _service_handler(call: ServiceCall) -> None:
         await _handle_set_care_day(hass, call)
 
-    hass.services.async_register(DOMAIN, SERVICE_SET_CARE_DAY, _service_handler, schema=SET_CARE_DAY_SCHEMA)
+    hass.services.async_register(
+        DOMAIN, SERVICE_SET_CARE_DAY, _service_handler, schema=SET_CARE_DAY_SCHEMA
+    )
