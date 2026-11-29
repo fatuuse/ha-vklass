@@ -8,10 +8,10 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
-from .const import DATA_COOKIE, DATA_PASSWORD, DATA_USERNAME
 from homeassistant.core import HomeAssistant
 
 from . import VklassConfigEntry
+from .const import DATA_COOKIE, DATA_PASSWORD, DATA_USERNAME
 
 TO_REDACT = {DATA_USERNAME, DATA_PASSWORD, DATA_COOKIE}
 

@@ -12,11 +12,16 @@ from __future__ import annotations
 from typing import Any
 
 import aiohttp
+import homeassistant.helpers.config_validation as cv
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
 from homeassistant.core import callback
-import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.selector import (
     BooleanSelector,
     SelectSelector,
@@ -27,7 +32,12 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
-from .api import VklassAuthError, VklassClient, VklassConnectionError, VklassNoChildrenError
+from .api import (
+    VklassAuthError,
+    VklassClient,
+    VklassConnectionError,
+    VklassNoChildrenError,
+)
 from .const import (
     AUTH_COOKIE,
     AUTH_PASSWORD,

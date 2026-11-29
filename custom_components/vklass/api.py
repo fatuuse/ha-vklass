@@ -7,30 +7,30 @@ import json
 import logging
 import re
 import time
-from http.cookies import SimpleCookie
-from urllib.parse import urljoin
 from collections.abc import Callable, Mapping
 from datetime import date, datetime, timedelta
+from http.cookies import SimpleCookie
 from typing import Any
+from urllib.parse import urljoin
 
 import aiohttp
 import yarl
 
 from .const import (
-    BASE_URL,
     ABSENCE_URL,
     AUTH_COOKIE,
+    BASE_URL,
+    CALENDAR_DAYS,
+    CALENDAR_URL,
+    CARE_URL,
+    CATEGORY_BY_CLASS,
+    CATEGORY_BY_EVENT_TYPE,
     CONF_AUTH_METHOD,
     COOKIE_DOMAIN,
     COOKIE_NAME,
     DATA_COOKIE,
     DATA_PASSWORD,
     DATA_USERNAME,
-    CALENDAR_DAYS,
-    CATEGORY_BY_CLASS,
-    CATEGORY_BY_EVENT_TYPE,
-    CARE_URL,
-    CALENDAR_URL,
     HOME_URL,
     LOGIN_PAGE,
     LOGIN_SIGNIN,
@@ -90,7 +90,7 @@ class _Response:
     did when the transport was requests.
     """
 
-    __slots__ = ("status_code", "text", "headers")
+    __slots__ = ("headers", "status_code", "text")
 
     def __init__(self, status_code: int, text: str, headers: Mapping[str, str]) -> None:
         self.status_code = status_code
@@ -324,7 +324,7 @@ class VklassClient:
                 _LOGGER.warning("Could not find news data on the Vklass news page or the welcome page")
                 return []
 
-        cutoff = (datetime.today() - timedelta(days=NEWS_DAYS)).date()
+        cutoff = (datetime.now() - timedelta(days=NEWS_DAYS)).date()
         news: list[dict[str, Any]] = []
         for article in articles:
             try:
@@ -586,7 +586,7 @@ class VklassClient:
 # its full view model as a JSON string passed to enhanceServerHtml().
 CARE_JSON_RE = re.compile(
     r"enhanceServerHtml\('careschedule-overview',.*?,\s*'(\{.*\})',\s*'careScheduleOverviewClientModel'",
-    re.S,
+    re.DOTALL,
 )
 
 
@@ -657,9 +657,9 @@ def parse_care_schedule(page: str) -> dict[int, dict[str, Any]]:
         raise VklassConnectionError("Could not parse care schedule data") from err
 
 
-GRADES_JSON_RE = re.compile(r"enhanceServerHtml\('results-gradeselementaryschool',.*?'(\{.*?\})',\s*'", re.S)
+GRADES_JSON_RE = re.compile(r"enhanceServerHtml\('results-gradeselementaryschool',.*?'(\{.*?\})',\s*'", re.DOTALL)
 TERM_HEADER_RE = re.compile(r'order-by-property="gradeOrderTerm(\d)" text="([^"]*)"')
-MERIT_ROW_RE = re.compile(r"Meritvärde</div>(.*?)meritRowDetail", re.S)
+MERIT_ROW_RE = re.compile(r"Meritvärde</div>(.*?)meritRowDetail", re.DOTALL)
 MERIT_CELL_RE = re.compile(r'vk-flex__item--narrow[^"]*">([^<]*)</div>')
 
 
@@ -703,7 +703,7 @@ def parse_grades(page: str) -> dict[str, Any]:
         raise VklassConnectionError("Could not parse grades data") from err
 
 
-COURSES_JSON_RE = re.compile(r"enhanceServerHtml\('studyoverview-courses',.*?'(\{.*?\})',\s*'", re.S)
+COURSES_JSON_RE = re.compile(r"enhanceServerHtml\('studyoverview-courses',.*?'(\{.*?\})',\s*'", re.DOTALL)
 
 
 def _percent(value: Any) -> float | None:
@@ -819,7 +819,7 @@ def client_for_data(
     return VklassClient(session, data[DATA_USERNAME], data[DATA_PASSWORD])
 
 
-DATA_STUDENT_RE = re.compile(r'[\w-]*student[\w-]*="(\d+)"', re.I)
+DATA_STUDENT_RE = re.compile(r'[\w-]*student[\w-]*="(\d+)"', re.IGNORECASE)
 NEWS_WELCOME_RE = re.compile(r'article\.bind="(\{&quot;id&quot;.*?\})"')
 
 
@@ -870,7 +870,7 @@ def _news_entry(article: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-STUDY_SCHOOL_SELECT_RE = re.compile(r'<select id="SchoolId".*?</select>', re.S)
+STUDY_SCHOOL_SELECT_RE = re.compile(r'<select id="SchoolId".*?</select>', re.DOTALL)
 STUDY_OPTION_RE = re.compile(r"<option([^>]*)>")
 
 

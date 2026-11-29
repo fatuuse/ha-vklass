@@ -31,8 +31,8 @@ from .const import (
 )
 from .summaries import (
     is_presence_window,
-    shown_week_monday,
     next_lesson_boundary,
+    shown_week_monday,
     summarize_absences,
     summarize_calendar,
     summarize_care,
