@@ -231,13 +231,13 @@ async def async_setup_entry(
     entities: list[SensorEntity] = [VklassNewsSensor(coordinator, entry)]
     entities.extend(VklassServiceSensor(coordinator, entry, d) for d in SERVICE_SENSORS)
     entities_by_child: dict[str, list] = {}
-    for child_name, child in coordinator.data["children"].items():
+    for child_name in coordinator.data["children"].keys():
         # Grades and course judgements are always created. Their values stay unknown until a school id is known.
         descriptions = (*CHILD_SENSORS, *GRADE_SENSORS, *COURSE_SENSORS)
-        child_entities = list(
+        child_entities = [
             VklassChildSensor(coordinator, entry, child_name, description)
             for description in descriptions
-        )
+        ]
         entities_by_child[child_name] = child_entities
         entities.extend(child_entities)
     async_add_entities(entities)

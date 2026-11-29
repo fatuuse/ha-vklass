@@ -6,14 +6,18 @@ from typing import Any
 
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
 from homeassistant.core import HomeAssistant
-from homeassistant.util import dt as dt_util
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from . import VklassConfigEntry
-from .const import CALENDAR_CATEGORIES, OPTION_CALENDAR_CATEGORIES, OPTION_HIDE_MULTIDAY_ALLDAY
-from .summaries import is_multiday_all_day
+from .const import (
+    CALENDAR_CATEGORIES,
+    OPTION_CALENDAR_CATEGORIES,
+    OPTION_HIDE_MULTIDAY_ALLDAY,
+)
 from .coordinator import VklassCoordinator
 from .entity import VklassChildEntity, async_track_child_removal
+from .summaries import is_multiday_all_day
 
 
 def _to_calendar_event(event: dict[str, Any]) -> CalendarEvent:
@@ -72,8 +76,7 @@ class VklassChildCalendar(VklassChildEntity, CalendarEntity):
     ) -> list[CalendarEvent]:
         """Events for the range Home Assistant asks for, fetched from Vklass."""
         allowed = self._allowed()
-        raw_events = await hass.async_add_executor_job(
-            self.coordinator.client.get_calendar,
+        raw_events = await self.coordinator.async_get_calendar_events(
             self.child["id"],
             dt_util.as_local(start_date),
             dt_util.as_local(end_date),

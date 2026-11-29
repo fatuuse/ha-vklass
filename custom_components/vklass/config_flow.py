@@ -11,11 +11,17 @@ from __future__ import annotations
 
 from typing import Any
 
+import aiohttp
+import homeassistant.helpers.config_validation as cv
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
 from homeassistant.core import callback
-import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.selector import (
     BooleanSelector,
     SelectSelector,
@@ -26,7 +32,12 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
-from .api import VklassAuthError, VklassClient, VklassConnectionError, VklassNoChildrenError
+from .api import (
+    VklassAuthError,
+    VklassClient,
+    VklassConnectionError,
+    VklassNoChildrenError,
+)
 from .const import (
     AUTH_COOKIE,
     AUTH_PASSWORD,
@@ -64,14 +75,14 @@ REAUTH_PASSWORD_SCHEMA = vol.Schema({
 })
 
 
-def _prepare_children(client: VklassClient) -> dict[str, dict[str, Any]]:
+async def _prepare_children(client: VklassClient) -> dict[str, dict[str, Any]]:
     """Children on the account, with school ids found, as the settings form needs them."""
-    children = client.get_children()
+    children = await client.get_children()
     for child in children.values():
         if child["id"] is None:
             child["school_candidates"] = []
             continue
-        found = set(client.discover_school_ids(child["id"]))
+        found = set(await client.discover_school_ids(child["id"]))
         if child["school_id"] is not None:
             found.add(child["school_id"])
         child["school_candidates"] = sorted(found)
@@ -80,19 +91,23 @@ def _prepare_children(client: VklassClient) -> dict[str, dict[str, Any]]:
     return children
 
 
-def _children_for_password(username: str, password: str) -> dict[str, dict[str, Any]]:
-    client = VklassClient(username, password)
-    client.login()
-    return _prepare_children(client)
+async def _children_for_password(username: str, password: str) -> dict[str, dict[str, Any]]:
+    # A short-lived session, just for this one validation call.
+    async with aiohttp.ClientSession() as session:
+        client = VklassClient(session, username, password)
+        await client.login()
+        return await _prepare_children(client)
 
 
-def _children_for_cookie(cookie: str) -> dict[str, dict[str, Any]]:
+async def _children_for_cookie(cookie: str) -> dict[str, dict[str, Any]]:
     """Raises if the cookie is not valid."""
-    return _prepare_children(VklassClient(cookie=cookie))
+    async with aiohttp.ClientSession() as session:
+        return await _prepare_children(VklassClient(session, cookie=cookie))
 
 
-def _validate_password(username: str, password: str) -> None:
-    VklassClient(username, password).login()
+async def _validate_password(username: str, password: str) -> None:
+    async with aiohttp.ClientSession() as session:
+        await VklassClient(session, username, password).login()
 
 
 def child_fields(children: dict[str, dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
@@ -185,7 +200,7 @@ class VklassConfigFlow(ConfigFlow, domain=DOMAIN):
             self._abort_if_unique_id_configured()
 
             try:
-                children = await self.hass.async_add_executor_job(_children_for_password, username, password)
+                children = await _children_for_password(username, password)
             except VklassAuthError:
                 errors["base"] = "invalid_auth"
             except VklassNoChildrenError:
@@ -205,7 +220,7 @@ class VklassConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             cookie = user_input[DATA_COOKIE].strip()
             try:
-                children = await self.hass.async_add_executor_job(_children_for_cookie, cookie)
+                children = await _children_for_cookie(cookie)
             except VklassAuthError:
                 errors["base"] = "invalid_cookie"
             except VklassNoChildrenError:
@@ -252,13 +267,11 @@ class VklassConfigFlow(ConfigFlow, domain=DOMAIN):
             try:
                 if is_cookie:
                     cookie = user_input[DATA_COOKIE].strip()
-                    await self.hass.async_add_executor_job(_children_for_cookie, cookie)
+                    await _children_for_cookie(cookie)
                     updates: dict[str, Any] = {DATA_COOKIE: cookie}
                 else:
                     password = user_input[DATA_PASSWORD].strip()
-                    await self.hass.async_add_executor_job(
-                        _validate_password, entry.data[DATA_USERNAME], password
-                    )
+                    await _validate_password(entry.data[DATA_USERNAME], password)
                     updates = {DATA_PASSWORD: password}
             except VklassAuthError:
                 errors["base"] = "invalid_cookie" if is_cookie else "invalid_auth"

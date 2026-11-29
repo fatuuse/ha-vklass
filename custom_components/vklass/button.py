@@ -5,8 +5,6 @@ because pressing it reports an absence to the school.
 """
 from __future__ import annotations
 
-from datetime import datetime
-
 from homeassistant.components.button import ButtonEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -29,11 +27,7 @@ class VklassReportAbsenceButton(VklassChildEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         try:
-            result = await self.hass.async_add_executor_job(
-                self.coordinator.client.report_absence_today,
-                self.child["id"],
-                datetime.now(),
-            )
+            result = await self.coordinator.async_report_absence_today(self.child["id"])
         except VklassAuthError as err:
             raise HomeAssistantError("Vklass rejected the login. Re-authenticate the integration.") from err
         except VklassConnectionError as err:

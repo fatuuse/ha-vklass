@@ -5,7 +5,7 @@ Children are keyed internally by student id. The device and entity names come fr
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import callback
@@ -16,10 +16,7 @@ from .const import DOMAIN
 from .coordinator import VklassCoordinator
 from .summaries import entity_enabled_by_default
 
-if TYPE_CHECKING:
-    pass
-
-_LOG = logging.getLogger(__name__)
+_LOGGER = logging.getLogger(__name__)
 
 
 class VklassChildEntity(CoordinatorEntity[VklassCoordinator]):
@@ -75,7 +72,7 @@ def async_track_child_removal(
         for key in list(entities_by_child.keys()):
             if key not in current:
                 for entity in entities_by_child.pop(key):
-                    _LOG.debug("Removing entity for disappeared child key %s", key)
+                    _LOGGER.debug("Removing entity for disappeared child key %s", key)
                     await entity.async_remove()
 
     entry.async_on_unload(

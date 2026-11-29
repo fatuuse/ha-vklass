@@ -1,10 +1,12 @@
-## 0.3.2
+## 0.4.0
 
 - Security: the set_care_day service now requires an administrator when called by a user (CWE-862). Automations and scripts are still allowed.
 - Keepalive is paused between 22:00 and 06:00 for username/password logins, which sign in again on demand. Cookie logins keep alive around the clock.
 - Care schedule: added fallback JSON decoding (handles extra escape sequences); debug logging now reports only byte length and error type, never raw content (CWE-532 fix).
 - Debug log now shows HTTP method (GET/POST) alongside each request.
 - The absence button is named "Anmäl frånvaro {child}" ("Report absence {child}" in English).
+- Internal: the Vklass client now uses aiohttp instead of requests, so network calls run directly on the event loop instead of in the executor. Each account gets its own aiohttp session, so cookies stay isolated between accounts.
+- Internal: the absence button and the calendar platform now go through the coordinator instead of calling the Vklass client directly. The `set_care_day` service moved out of `__init__.py` into `services.py`.
 
 ## 0.3.0
 

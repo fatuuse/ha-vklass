@@ -10,7 +10,6 @@ from typing import Any
 
 from .const import (
     IDROTT_CATEGORY,
-    IDROTT_CODE,
     LESSON_CATEGORIES,
     LESSON_START_RECALC_DELAY,
     PRESENCE_AFTERNOON_END,
