@@ -1,4 +1,5 @@
 """The Vklass integration."""
+
 from __future__ import annotations
 
 import logging
@@ -14,7 +15,12 @@ from .services import async_register_services
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.CALENDAR, Platform.BUTTON]
+PLATFORMS = [
+    Platform.SENSOR,
+    Platform.BINARY_SENSOR,
+    Platform.CALENDAR,
+    Platform.BUTTON,
+]
 
 type VklassConfigEntry = ConfigEntry[VklassCoordinator]
 
@@ -33,11 +39,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: VklassConfigEntry) -> bo
     entry.runtime_data = coordinator
 
     # Keepalive keeps the session (and a rotated cookie) alive between data updates
-    entry.async_on_unload(async_track_time_interval(hass, coordinator.async_keepalive, KEEPALIVE_INTERVAL))
+    entry.async_on_unload(
+        async_track_time_interval(hass, coordinator.async_keepalive, KEEPALIVE_INTERVAL)
+    )
     # Attendance and care times during school start
-    entry.async_on_unload(async_track_time_interval(hass, coordinator.async_presence_refresh, PRESENCE_INTERVAL))
+    entry.async_on_unload(
+        async_track_time_interval(
+            hass, coordinator.async_presence_refresh, PRESENCE_INTERVAL
+        )
+    )
     # Clock-dependent values, without network calls
-    entry.async_on_unload(async_track_time_interval(hass, coordinator.async_recompute, RECOMPUTE_INTERVAL))
+    entry.async_on_unload(
+        async_track_time_interval(hass, coordinator.async_recompute, RECOMPUTE_INTERVAL)
+    )
     entry.async_on_unload(coordinator.cancel_boundary)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 

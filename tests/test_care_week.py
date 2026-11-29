@@ -1,4 +1,5 @@
 """Tests for the current-week care list and the care status. Invented data only."""
+
 from __future__ import annotations
 
 import importlib
@@ -20,7 +21,13 @@ WEDNESDAY = date(2026, 11, 11)
 
 
 def _entry(start, end):
-    return {"start": start, "end": end, "on_leave": False, "closed": False, "message": None}
+    return {
+        "start": start,
+        "end": end,
+        "on_leave": False,
+        "closed": False,
+        "message": None,
+    }
 
 
 def test_week_is_monday_to_friday_with_times():
@@ -30,8 +37,20 @@ def test_week_is_monday_to_friday_with_times():
         "2026-11-11": _entry("07:45", "16:30"),
     }
     week = summaries.current_week(schedule, WEDNESDAY)
-    assert [d["weekday"] for d in week] == ["måndag", "tisdag", "onsdag", "torsdag", "fredag"]
-    assert [d["date"] for d in week] == ["2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13"]
+    assert [d["weekday"] for d in week] == [
+        "måndag",
+        "tisdag",
+        "onsdag",
+        "torsdag",
+        "fredag",
+    ]
+    assert [d["date"] for d in week] == [
+        "2026-11-09",
+        "2026-11-10",
+        "2026-11-11",
+        "2026-11-12",
+        "2026-11-13",
+    ]
     assert week[0]["state"] == "07:45\u201316:15"
     assert week[0]["start"] == "07:45" and week[0]["end"] == "16:15"
     assert week[3]["state"] == "Unknown"
@@ -47,7 +66,13 @@ def test_weekend_is_not_in_the_week_list():
 def test_on_saturday_the_week_shown_is_the_coming_week():
     saturday = date(2026, 11, 14)
     week = summaries.current_week({}, saturday)
-    assert [d["date"] for d in week] == ["2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20"]
+    assert [d["date"] for d in week] == [
+        "2026-11-16",
+        "2026-11-17",
+        "2026-11-18",
+        "2026-11-19",
+        "2026-11-20",
+    ]
 
 
 def test_on_sunday_the_week_shown_is_also_the_coming_week():
@@ -63,7 +88,9 @@ def test_summary_includes_the_week():
 
 
 if __name__ == "__main__":
-    tests = [value for name, value in list(globals().items()) if name.startswith("test_")]
+    tests = [
+        value for name, value in list(globals().items()) if name.startswith("test_")
+    ]
     for test in tests:
         test()
         print(f"ok  {test.__name__}")

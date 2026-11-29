@@ -2,12 +2,17 @@
 get_calendar(), since Vklass expects local wall-clock times with a local offset.
 Reads the source rather than running Home Assistant, since CalendarEntity needs it.
 """
+
 from __future__ import annotations
 
 import pathlib
 
-CALENDAR_PY = (pathlib.Path(__file__).resolve().parents[1]
-               / "custom_components" / "vklass" / "calendar.py").read_text()
+CALENDAR_PY = (
+    pathlib.Path(__file__).resolve().parents[1]
+    / "custom_components"
+    / "vklass"
+    / "calendar.py"
+).read_text()
 
 
 def test_async_get_events_converts_to_local_time():
@@ -20,7 +25,9 @@ def test_dt_util_is_imported():
 
 
 if __name__ == "__main__":
-    tests = [value for name, value in list(globals().items()) if name.startswith("test_")]
+    tests = [
+        value for name, value in list(globals().items()) if name.startswith("test_")
+    ]
     for test in tests:
         test()
         print(f"ok  {test.__name__}")

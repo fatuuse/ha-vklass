@@ -3,6 +3,7 @@
 Credentials are redacted. Child names, student ids and school ids are never included,
 so the file can be attached to an issue without exposing family information.
 """
+
 from __future__ import annotations
 
 from typing import Any
@@ -28,7 +29,9 @@ async def async_get_config_entry_diagnostics(
         "children": [
             {
                 "has_school_id": child.get("school_id") is not None,
-                "fields_with_data": sorted(k for k, v in child.items() if v not in (None, [], {})),
+                "fields_with_data": sorted(
+                    k for k, v in child.items() if v not in (None, [], {})
+                ),
             }
             for child in children.values()
         ],

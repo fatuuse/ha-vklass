@@ -1,11 +1,12 @@
 """Offline tests for keepalive and cookie rotation. Invented data only."""
+
 from __future__ import annotations
 
 import importlib
+import json
 import pathlib
 import sys
 import types
-from types import SimpleNamespace
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PKG = "vklass_under_test_keepalive"
@@ -15,69 +16,68 @@ sys.modules[PKG] = _pkg
 
 api = importlib.import_module(f"{PKG}.api")
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from _fakeaio import FakeResp, FakeSession, run_tests
 
-class FakeSession:
-    def __init__(self, text: str, json_value=None, cookie_value: str | None = None):
+
+class ScoreboardSession(FakeSession):
+    def __init__(self, text: str, cookie_value: str | None = None):
+        super().__init__()
         self.text = text
-        self.json_value = json_value
-        self.calls: list[dict] = []
-        self.cookies = []
-        if cookie_value is not None:
-            self.cookies = [SimpleNamespace(name=api.COOKIE_NAME, value=cookie_value)]
+        self._new_cookie = cookie_value
 
-    def request(self, method, url, **kw):
-        self.calls.append({"method": method, "url": url, **kw})
-        if self.json_value is None:
-            def fail():
-                raise ValueError("not json")
-            return SimpleNamespace(status_code=200, text=self.text, json=fail)
-        return SimpleNamespace(status_code=200, text=self.text, json=lambda: self.json_value)
+    def respond(self, method, url, **kw):
+        if self._new_cookie is not None:
+            self.cookie_jar.update_cookies({api.COOKIE_NAME: self._new_cookie})
+        return FakeResp(status=200, text=self.text)
 
 
-def test_ping_hits_scoreboard_with_timestamp():
-    session = FakeSession("{}", json_value={"notifications": 0, "messages": 0})
-    client = api.VklassClient(cookie="TEST-COOKIE")
-    client._session = session
-    client.ping()
+async def test_ping_hits_scoreboard_with_timestamp():
+    session = ScoreboardSession(json.dumps({"notifications": 0, "messages": 0}))
+    client = api.VklassClient(session, cookie="TEST-COOKIE")
+    await client.ping()
     call = session.calls[0]
     assert call["method"] == "GET"
     assert call["url"] == api.SCOREBOARD_URL
-    assert isinstance(call["params"]["_"], int)
-    assert call["params"]["_"] > 1_700_000_000_000  # milliseconds since the epoch
+    assert call["params"]["_"].isdigit()
+    assert int(call["params"]["_"]) > 1_700_000_000_000  # milliseconds since the epoch
 
 
-def test_non_json_response_means_the_session_expired():
-    client = api.VklassClient(cookie="TEST-COOKIE")
-    client._session = FakeSession("<html>login</html>")
+async def test_non_json_response_means_the_session_expired():
+    client = api.VklassClient(
+        ScoreboardSession("<html>login</html>"), cookie="TEST-COOKIE"
+    )
     try:
-        client.ping()
+        await client.ping()
     except api.VklassAuthError:
         return
     raise AssertionError("expected VklassAuthError when the scoreboard returns HTML")
 
 
-def test_rotated_cookie_is_reported_to_the_owner():
+async def test_rotated_cookie_is_reported_to_the_owner():
     updates: list[str] = []
-    client = api.VklassClient(cookie="OLD-COOKIE", on_cookie_update=updates.append)
-    client._session = FakeSession("{}", json_value={"notifications": 0, "messages": 0},
-                                  cookie_value="NEW-COOKIE")
-    client.ping()
+    session = ScoreboardSession(
+        json.dumps({"notifications": 0, "messages": 0}), cookie_value="NEW-COOKIE"
+    )
+    client = api.VklassClient(
+        session, cookie="OLD-COOKIE", on_cookie_update=updates.append
+    )
+    await client.ping()
     assert updates == ["NEW-COOKIE"]
     assert client._cookie == "NEW-COOKIE"
 
 
-def test_unchanged_cookie_is_not_reported():
+async def test_unchanged_cookie_is_not_reported():
     updates: list[str] = []
-    client = api.VklassClient(cookie="SAME-COOKIE", on_cookie_update=updates.append)
-    client._session = FakeSession("{}", json_value={"notifications": 0, "messages": 0},
-                                  cookie_value="SAME-COOKIE")
-    client.ping()
+    session = ScoreboardSession(
+        json.dumps({"notifications": 0, "messages": 0}), cookie_value="SAME-COOKIE"
+    )
+    client = api.VklassClient(
+        session, cookie="SAME-COOKIE", on_cookie_update=updates.append
+    )
+    await client.ping()
     assert updates == []
 
 
 if __name__ == "__main__":
-    tests = [value for name, value in list(globals().items()) if name.startswith("test_")]
-    for test in tests:
-        test()
-        print(f"ok  {test.__name__}")
-    print(f"{len(tests)} tests passed")
+    run_tests(globals())

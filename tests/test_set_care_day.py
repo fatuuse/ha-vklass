@@ -1,5 +1,6 @@
 """The set_care_day client call posts the same form as the care schedule page, and raises on failure.
 Invented data only."""
+
 from __future__ import annotations
 
 import importlib
@@ -17,28 +18,36 @@ sys.modules[PKG] = _pkg
 
 api = importlib.import_module(f"{PKG}.api")
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from _fakeaio import FakeSession, run_tests
+
 PAGE = '<form><input name="__RequestVerificationToken" type="hidden" value="TEST-TOKEN" /></form>'
 
 
 def _client(post_json):
-    client = api.VklassClient("test-user", "test-pass")
+    client = api.VklassClient(FakeSession(), "test-user", "test-pass")
     calls = []
 
-    def fake_request(method, url, **kwargs):
+    async def fake_request(method, url, **kwargs):
         calls.append((method, url, kwargs))
         if method == "GET":
             return SimpleNamespace(text=PAGE, status_code=200)
         return SimpleNamespace(status_code=200, text="", json=lambda: post_json)
 
+    async def no_login():
+        return None
+
     client._request = fake_request
-    client.ensure_login = lambda: None
+    client.ensure_login = no_login
     return client, calls
 
 
-def test_set_care_day_posts_the_form_fields_and_token():
+async def test_set_care_day_posts_the_form_fields_and_token():
     success = {"alert": {"contextCssClass": "success", "message": "Saved."}}
     client, calls = _client(success)
-    client.set_care_day(111111, 9001, date(2026, 11, 16), "08:00", "16:00", False, "Test message.")
+    await client.set_care_day(
+        111111, 9001, date(2026, 11, 16), "08:00", "16:00", False, "Test message."
+    )
     method, url, kwargs = calls[-1]
     assert method == "POST" and url.endswith("/CareSchedule/SaveChanges")
     data = kwargs["data"]
@@ -48,11 +57,13 @@ def test_set_care_day_posts_the_form_fields_and_token():
     assert data["__RequestVerificationToken"] == "TEST-TOKEN"
 
 
-def test_failed_save_raises_with_vklass_message():
+async def test_failed_save_raises_with_vklass_message():
     failure = {"alert": {"contextCssClass": "danger", "message": "Test refusal."}}
     client, _ = _client(failure)
     try:
-        client.set_care_day(111111, 9001, date(2026, 11, 16), "08:00", "16:00", False, "")
+        await client.set_care_day(
+            111111, 9001, date(2026, 11, 16), "08:00", "16:00", False, ""
+        )
     except api.VklassConnectionError as err:
         assert "Test refusal." in str(err)
         return
@@ -60,8 +71,4 @@ def test_failed_save_raises_with_vklass_message():
 
 
 if __name__ == "__main__":
-    tests = [value for name, value in list(globals().items()) if name.startswith("test_")]
-    for test in tests:
-        test()
-        print(f"ok  {test.__name__}")
-    print(f"{len(tests)} tests passed")
+    run_tests(globals())

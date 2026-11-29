@@ -1,4 +1,5 @@
 """Offline tests for the lunch menu summary. Invented data only."""
+
 from __future__ import annotations
 
 import importlib
@@ -54,7 +55,12 @@ def test_weekday_labels_get_the_next_matching_date():
     food = {"Idag": ["A"], "Imorgon": ["B"], "onsdag": ["C"], "fredag": ["D"]}
     days = summaries.summarize_menu(food, MORNING)["menu_days"]
     dates = {d["label"]: d["date"] for d in days}
-    assert dates == {"Idag": "2026-11-09", "Imorgon": "2026-11-10", "onsdag": "2026-11-11", "fredag": "2026-11-13"}
+    assert dates == {
+        "Idag": "2026-11-09",
+        "Imorgon": "2026-11-10",
+        "onsdag": "2026-11-11",
+        "fredag": "2026-11-13",
+    }
     assert [d["date"] for d in days] == sorted(d["date"] for d in days)
 
 
@@ -72,7 +78,9 @@ def test_unknown_label_keeps_its_items_without_a_date():
 
 
 if __name__ == "__main__":
-    tests = [value for name, value in list(globals().items()) if name.startswith("test_")]
+    tests = [
+        value for name, value in list(globals().items()) if name.startswith("test_")
+    ]
     for test in tests:
         test()
         print(f"ok  {test.__name__}")

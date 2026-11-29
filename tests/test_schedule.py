@@ -1,5 +1,6 @@
 """Refresh schedule: 8 hours for the full refresh, 15 minutes during school start, keepalive unchanged,
 and a window check that only allows weekdays. Invented data only."""
+
 from __future__ import annotations
 
 import importlib
@@ -33,22 +34,30 @@ def test_presence_window_is_weekday_morning():
 
 
 def test_presence_window_on_a_school_morning():
-    assert summaries.is_presence_window(datetime(2026, 11, 9, 7, 30)) is True   # Monday
+    assert summaries.is_presence_window(datetime(2026, 11, 9, 7, 30)) is True  # Monday
     assert summaries.is_presence_window(datetime(2026, 11, 13, 8, 59)) is True  # Friday
 
 
 def test_presence_window_covers_the_afternoon_check_in():
-    assert summaries.is_presence_window(datetime(2026, 11, 9, 15, 0)) is True   # Monday 15:00
-    assert summaries.is_presence_window(datetime(2026, 11, 13, 16, 59)) is True  # Friday 16:59
+    assert (
+        summaries.is_presence_window(datetime(2026, 11, 9, 15, 0)) is True
+    )  # Monday 15:00
+    assert (
+        summaries.is_presence_window(datetime(2026, 11, 13, 16, 59)) is True
+    )  # Friday 16:59
     assert summaries.is_presence_window(datetime(2026, 11, 9, 14, 59)) is False
     assert summaries.is_presence_window(datetime(2026, 11, 9, 17, 0)) is False
-    assert summaries.is_presence_window(datetime(2026, 11, 14, 16, 0)) is False  # Saturday
+    assert (
+        summaries.is_presence_window(datetime(2026, 11, 14, 16, 0)) is False
+    )  # Saturday
 
 
 def test_presence_window_is_closed_outside_school_start():
     assert summaries.is_presence_window(datetime(2026, 11, 9, 6, 59)) is False
     assert summaries.is_presence_window(datetime(2026, 11, 9, 9, 30)) is False
-    assert summaries.is_presence_window(datetime(2026, 11, 14, 8, 0)) is False  # Saturday
+    assert (
+        summaries.is_presence_window(datetime(2026, 11, 14, 8, 0)) is False
+    )  # Saturday
 
 
 def test_recompute_interval_is_once_an_hour():
@@ -56,7 +65,9 @@ def test_recompute_interval_is_once_an_hour():
 
 
 if __name__ == "__main__":
-    tests = [value for name, value in list(globals().items()) if name.startswith("test_")]
+    tests = [
+        value for name, value in list(globals().items()) if name.startswith("test_")
+    ]
     for test in tests:
         test()
         print(f"ok  {test.__name__}")

@@ -1,4 +1,5 @@
 """Calendar platform: one schedule calendar per child."""
+
 from __future__ import annotations
 
 from datetime import datetime, time, timedelta
@@ -22,12 +23,18 @@ from .summaries import is_multiday_all_day
 
 def _to_calendar_event(event: dict[str, Any]) -> CalendarEvent:
     start = datetime.fromisoformat(event["start"])
-    end = datetime.fromisoformat(event["end"]) if event.get("end") else start + timedelta(hours=1)
+    end = (
+        datetime.fromisoformat(event["end"])
+        if event.get("end")
+        else start + timedelta(hours=1)
+    )
 
     if event.get("all_day"):
         # Home Assistant expects an exclusive end date for all-day events
         start_value = start.date()
-        end_value = end.date() if end.time() == time(0) else end.date() + timedelta(days=1)
+        end_value = (
+            end.date() if end.time() == time(0) else end.date() + timedelta(days=1)
+        )
         if end_value <= start_value:
             end_value = start_value + timedelta(days=1)
     else:
@@ -47,15 +54,21 @@ class VklassChildCalendar(VklassChildEntity, CalendarEntity):
     _attr_icon = "mdi:calendar-account"
     _attr_translation_key = "schedule"
 
-    def __init__(self, coordinator: VklassCoordinator, entry: VklassConfigEntry, child_key: str) -> None:
+    def __init__(
+        self, coordinator: VklassCoordinator, entry: VklassConfigEntry, child_key: str
+    ) -> None:
         super().__init__(coordinator, entry, child_key, "schedule")
         self._entry = entry
 
     def _allowed(self) -> set[str]:
-        return set(self._entry.options.get(OPTION_CALENDAR_CATEGORIES, CALENDAR_CATEGORIES))
+        return set(
+            self._entry.options.get(OPTION_CALENDAR_CATEGORIES, CALENDAR_CATEGORIES)
+        )
 
     def _hidden(self, event: dict[str, Any]) -> bool:
-        return bool(self._entry.options.get(OPTION_HIDE_MULTIDAY_ALLDAY, False)) and is_multiday_all_day(event)
+        return bool(
+            self._entry.options.get(OPTION_HIDE_MULTIDAY_ALLDAY, False)
+        ) and is_multiday_all_day(event)
 
     @property
     def event(self) -> CalendarEvent | None:
@@ -66,7 +79,11 @@ class VklassChildCalendar(VklassChildEntity, CalendarEntity):
         for raw in self.child.get("calendar_events") or []:
             if raw["category"] not in allowed or raw["cancelled"] or self._hidden(raw):
                 continue
-            end = datetime.fromisoformat(raw["end"]) if raw.get("end") else datetime.fromisoformat(raw["start"])
+            end = (
+                datetime.fromisoformat(raw["end"])
+                if raw.get("end")
+                else datetime.fromisoformat(raw["start"])
+            )
             if end >= now and (best is None or raw["start"] < best["start"]):
                 best = raw
         return _to_calendar_event(best) if best else None

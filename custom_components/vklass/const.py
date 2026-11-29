@@ -1,4 +1,5 @@
 """Constants for the Vklass integration."""
+
 from datetime import time, timedelta
 
 DOMAIN = "vklass"
@@ -41,7 +42,13 @@ CATEGORY_BY_CLASS = {
     "vk-cl-event-plan": "plan",
     "vk-cl-event-vacantday": "vacantday",
 }
-CATEGORY_BY_EVENT_TYPE = {1: "lecture", 2: "assignment", 4: "event", 8: "vacantday", 16: "plan"}
+CATEGORY_BY_EVENT_TYPE = {
+    1: "lecture",
+    2: "assignment",
+    4: "event",
+    8: "vacantday",
+    16: "plan",
+}
 CALENDAR_CATEGORIES = ("lecture", "event", "assignment", "plan", "vacantday", "other")
 
 # Event type 4 (calendar event) is treated as a lesson, but never as idrott.

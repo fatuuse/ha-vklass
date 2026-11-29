@@ -150,5 +150,64 @@
         "name": "Uppdatera"
       }
     }
+  },
+  "exceptions": {
+    "login_rejected": {
+      "message": "Vklass avvisade inloggningen. Autentisera integrationen igen."
+    },
+    "absence_report_failed": {
+      "message": "Det gick inte att anmäla frånvaro: {error}"
+    },
+    "absence_already_reported": {
+      "message": "En frånvaro är redan anmäld för barnet just nu."
+    },
+    "student_not_found": {
+      "message": "Inget laddat Vklass-konto har ett barn med det elev-id:t."
+    },
+    "set_care_day_failed": {
+      "message": "Det gick inte att ställa in omsorgsdagen: {error}"
+    }
+  },
+  "issues": {
+    "session_expired": {
+      "title": "Vklass-inloggningen har gått ut",
+      "description": "Home Assistant kan inte längre logga in i Vklass. Öppna Vklass-integrationen och autentisera den igen. Ärendet försvinner när nästa uppdatering fungerar."
+    }
+  },
+  "services": {
+    "set_care_day": {
+      "name": "Ställ in omsorgsdag",
+      "description": "Spara omsorgstiderna för ett barn en dag. Ändrar vad skolan ser, så använd den med eftertanke.",
+      "fields": {
+        "student_id": {
+          "name": "Elev-id",
+          "description": "Barnets elev-id, som det visas i Vklass omsorgsschema."
+        },
+        "school_id": {
+          "name": "Skol-id",
+          "description": "Skol-id för barnets omsorgsschema."
+        },
+        "date": {
+          "name": "Datum",
+          "description": "Dagen som ska ändras."
+        },
+        "start": {
+          "name": "Starttid",
+          "description": "Format HH:MM."
+        },
+        "end": {
+          "name": "Sluttid",
+          "description": "Format HH:MM."
+        },
+        "on_leave": {
+          "name": "Ledig",
+          "description": "Markera barnet som ledigt den dagen."
+        },
+        "message": {
+          "name": "Meddelande till personalen",
+          "description": "Syns för personalen i omsorgsschemat."
+        }
+      }
+    }
   }
 }

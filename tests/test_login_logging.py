@@ -1,5 +1,6 @@
 """Debug logging for login and session checks. Checks that the reason is logged and that
 no credentials or cookie values appear in any log message. Invented data only."""
+
 from __future__ import annotations
 
 import importlib
@@ -7,7 +8,6 @@ import logging
 import pathlib
 import sys
 import types
-from types import SimpleNamespace
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PKG = "vklass_under_test_login_logging"
@@ -17,6 +17,9 @@ sys.modules[PKG] = _pkg
 
 api = importlib.import_module(f"{PKG}.api")
 LOGGER = logging.getLogger(api.__name__)
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from _fakeaio import FakeResp, FakeSession, run_tests
 
 SECRET_PASSWORD = "TEST-SECRET-PASSWORD"
 SECRET_COOKIE = "TEST-SECRET-COOKIE"
@@ -38,24 +41,23 @@ def _capture():
     return handler
 
 
-class RejectingSession:
+class RejectingSession(FakeSession):
     """Login page is fine, the sign-in POST answers 200, like a wrong password."""
-    def __init__(self):
-        self.cookies = SimpleNamespace(clear=lambda: None)
 
-    def get(self, url, **kw):
-        return SimpleNamespace(status_code=200, text='<input name="__RequestVerificationToken" type="hidden" value="TOKEN" />')
+    def respond(self, method, url, **kw):
+        if method == "GET":
+            return FakeResp(
+                status=200,
+                text='<input name="__RequestVerificationToken" type="hidden" value="TOKEN" />',
+            )
+        return FakeResp(status=200, text="")
 
-    def post(self, url, **kw):
-        return SimpleNamespace(status_code=200, text="")
 
-
-def test_rejected_login_logs_the_reason_without_the_password():
+async def test_rejected_login_logs_the_reason_without_the_password():
     handler = _capture()
-    client = api.VklassClient("test-user", SECRET_PASSWORD)
-    client._session = RejectingSession()
+    client = api.VklassClient(RejectingSession(), "test-user", SECRET_PASSWORD)
     try:
-        client.login()
+        await client.login()
     except api.VklassAuthError:
         pass
     finally:
@@ -65,11 +67,11 @@ def test_rejected_login_logs_the_reason_without_the_password():
     assert SECRET_PASSWORD not in joined
 
 
-def test_cookie_session_logs_that_no_sign_in_is_needed():
+async def test_cookie_session_logs_that_no_sign_in_is_needed():
     handler = _capture()
-    client = api.VklassClient(cookie=SECRET_COOKIE)
+    client = api.VklassClient(FakeSession(), cookie=SECRET_COOKIE)
     try:
-        client.ensure_login()
+        await client.ensure_login()
     finally:
         LOGGER.removeHandler(handler)
     joined = "\n".join(handler.messages)
@@ -78,8 +80,4 @@ def test_cookie_session_logs_that_no_sign_in_is_needed():
 
 
 if __name__ == "__main__":
-    tests = [value for name, value in list(globals().items()) if name.startswith("test_")]
-    for test in tests:
-        test()
-        print(f"ok  {test.__name__}")
-    print(f"{len(tests)} tests passed")
+    run_tests(globals())

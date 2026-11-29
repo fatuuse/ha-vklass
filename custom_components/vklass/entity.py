@@ -2,6 +2,7 @@
 
 Children are keyed internally by student id. The device and entity names come from the child's name.
 """
+
 from __future__ import annotations
 
 import logging
@@ -41,7 +42,9 @@ class VklassChildEntity(CoordinatorEntity[VklassCoordinator]):
             name=child["name"],
             manufacturer="Vklass",
         )
-        self._attr_entity_registry_enabled_default = entity_enabled_by_default(child, key)
+        self._attr_entity_registry_enabled_default = entity_enabled_by_default(
+            child, key
+        )
 
     async def async_update(self) -> None:
         """Called by homeassistant.update_entity. Refreshes all Vklass data."""
@@ -53,7 +56,9 @@ class VklassChildEntity(CoordinatorEntity[VklassCoordinator]):
 
     @property
     def available(self) -> bool:
-        return super().available and self._child_key in self.coordinator.data["children"]
+        return (
+            super().available and self._child_key in self.coordinator.data["children"]
+        )
 
 
 @callback
@@ -67,6 +72,7 @@ def async_track_child_removal(
     Call once per platform after async_add_entities. Pass a dict mapping child key to the
     list of entities added for that child. Account-level entities are not tracked here.
     """
+
     async def _listener() -> None:
         current = set(coordinator.data.get("children", {}).keys())
         for key in list(entities_by_child.keys()):

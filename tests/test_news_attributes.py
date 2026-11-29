@@ -1,4 +1,5 @@
 """News sensor attributes: 10 newest articles, short intros, body only for the newest. Invented data only."""
+
 from __future__ import annotations
 
 import importlib
@@ -16,9 +17,17 @@ summaries = importlib.import_module(f"{PKG}.summaries")
 
 
 def _articles(n):
-    return [{"id": i, "title": f"Test article {i}", "publish_date": f"2026-11-{i:02d}",
-             "intro": "x" * 500, "text": f"Body {i} " + "y" * 6000, "url": f"https://example.invalid/{i}"}
-            for i in range(1, n + 1)]
+    return [
+        {
+            "id": i,
+            "title": f"Test article {i}",
+            "publish_date": f"2026-11-{i:02d}",
+            "intro": "x" * 500,
+            "text": f"Body {i} " + "y" * 6000,
+            "url": f"https://example.invalid/{i}",
+        }
+        for i in range(1, n + 1)
+    ]
 
 
 def test_ten_newest_articles_only():
@@ -46,7 +55,9 @@ def test_no_articles_gives_empty_latest_text():
 
 
 if __name__ == "__main__":
-    tests = [value for name, value in list(globals().items()) if name.startswith("test_")]
+    tests = [
+        value for name, value in list(globals().items()) if name.startswith("test_")
+    ]
     for test in tests:
         test()
         print(f"ok  {test.__name__}")
