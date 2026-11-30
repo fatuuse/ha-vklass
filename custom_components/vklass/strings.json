@@ -144,7 +144,7 @@
     },
     "button": {
       "report_absence": {
-        "name": "Report absence {namn}"
+        "name": "Report absence Vklass"
       },
       "update": {
         "name": "Update"
