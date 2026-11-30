@@ -1,3 +1,15 @@
+## 0.4.4
+
+- Added a Swedish README, `README.sv.md`, linked from `README.md`.
+- README: removed "(alpha)" from the title and the alpha status note.
+- Care time states now use a plain hyphen (`08:00-15:30`) instead of an en dash.
+- The absence button is now named "Anmäl frånvaro Vklass" (Swedish) and "Report absence Vklass" (English). The child's name comes from the device, so it appears once.
+- New workflow `tag.yml`: when `manifest.json` changes on `main`, it creates the tag `v<version>` if it does not exist and then calls `release.yml`, which builds `vklass.zip` and publishes the release.
+- `release.yml` can now be called by `tag.yml` (`workflow_call`) as well as run on a published release. It creates the release with generated notes if none exists.
+- Fix: the release workflow produced no zip. The job name used the `steps` context (not allowed there), and the version check used `\"` inside an f-string in a single-quoted `python3 -c`, which is a syntax error. The Python steps are now heredocs, the job name is fixed, and `actions/checkout` is `v6`.
+- The zip leaves out `__pycache__`.
+- `hacs.json`: `zip_release` and `filename` added, so HACS installs the release asset `vklass.zip`.
+
 ## 0.4.3
 
 - Repairs: when the Vklass login has expired, Home Assistant now shows a Repairs issue ("Vklass login has expired") in addition to starting re-authentication. The issue is removed when the next refresh works.

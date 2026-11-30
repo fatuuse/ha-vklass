@@ -1,11 +1,9 @@
-# Vklass for Home Assistant (alpha)
+# Vklass for Home Assistant
+
+[Svenska](README.sv.md)
 
 An unofficial custom integration for [Vklass](https://www.vklass.se), the Swedish school platform.
 It reads information from your parent account and creates sensors per child in Home Assistant.
-
-> **Status: alpha.** Vklass has no public API. This integration reads the same web pages the
-> Vklass website uses, so it can break whenever Vklass changes them. Use it for testing and
-> give feedback, not for anything that must never fail.
 
 ## What it provides
 
