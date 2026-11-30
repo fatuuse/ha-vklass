@@ -144,7 +144,7 @@
     },
     "button": {
       "report_absence": {
-        "name": "Anmäl frånvaro {namn}"
+        "name": "Anmäl frånvaro Vklass"
       },
       "update": {
         "name": "Uppdatera"
