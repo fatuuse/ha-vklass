@@ -106,7 +106,7 @@ def _care_state(entry: dict[str, Any] | None) -> dict[str, Any]:
     elif entry["on_leave"]:
         state = "On leave"
     elif entry["start"] and entry["end"]:
-        state = f"{entry['start']}\u2013{entry['end']}"
+        state = f"{entry['start']}-{entry['end']}"
     else:
         state = "Not scheduled"
     return {

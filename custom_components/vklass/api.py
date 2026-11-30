@@ -352,7 +352,7 @@ class VklassClient:
         _LOGGER.debug("Found %d children on the welcome page", len(children))
         return children
 
-    # end of _parse_children – the VklassConnectionError catch is in get_children
+    # end of _parse_children - the VklassConnectionError catch is in get_children
 
     async def get_news(self) -> list[dict[str, Any]]:
         """Return news articles published within the last NEWS_DAYS days.

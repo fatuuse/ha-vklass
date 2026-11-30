@@ -51,7 +51,7 @@ def test_week_is_monday_to_friday_with_times():
         "2026-11-12",
         "2026-11-13",
     ]
-    assert week[0]["state"] == "07:45\u201316:15"
+    assert week[0]["state"] == "07:45-16:15"
     assert week[0]["start"] == "07:45" and week[0]["end"] == "16:15"
     assert week[3]["state"] == "Unknown"
 
