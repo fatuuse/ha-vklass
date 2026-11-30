@@ -153,7 +153,7 @@ def test_care_schedule_and_summary():
     )
     care = api.parse_care_schedule(page)[CHILD_A]
     today = summaries.summarize_care(care, date(2026, 11, 9))
-    assert today["care_today"]["state"] == "08:00\u201316:00"
+    assert today["care_today"]["state"] == "08:00-16:00"
     assert today["care_tomorrow"]["state"] == "Closed"
     assert len(today["pending_holidays"]) == 1
     assert (
