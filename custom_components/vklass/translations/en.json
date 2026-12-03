@@ -149,6 +149,11 @@
       "update": {
         "name": "Update"
       }
+    },
+    "number": {
+      "keepalive_interval": {
+        "name": "Keepalive interval"
+      }
     }
   },
   "exceptions": {
@@ -166,6 +171,12 @@
     },
     "set_care_day_failed": {
       "message": "Could not set the care day: {error}"
+    },
+    "login_failed": {
+      "message": "Could not sign in to Vklass: {error}"
+    },
+    "update_failed": {
+      "message": "Could not update from Vklass: {error}"
     }
   },
   "issues": {
