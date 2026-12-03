@@ -349,7 +349,7 @@ class VklassOptionsFlow(OptionsFlow):
         runtime = getattr(self.config_entry, "runtime_data", None)
         if runtime is None or not runtime.data:
             return {}
-        return runtime.data.get("children", {})
+        return runtime.data.children
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None

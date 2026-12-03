@@ -22,7 +22,7 @@ from . import VklassConfigEntry
 from .const import DOMAIN
 from .coordinator import VklassCoordinator
 from .entity import VklassChildEntity, async_track_child_removal
-from .summaries import news_attributes
+from .models import VklassData
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -151,54 +151,34 @@ class VklassChildSensor(VklassChildEntity, SensorEntity):
         return fn(self.child) if fn else None
 
 
-class VklassNewsSensor(CoordinatorEntity[VklassCoordinator], SensorEntity):
-    _attr_has_entity_name = True
-    _attr_translation_key = "news"
-    _attr_icon = "mdi:newspaper-variant-outline"
-    _attr_state_class = SensorStateClass.MEASUREMENT
-
-    def __init__(self, coordinator: VklassCoordinator, entry: ConfigEntry) -> None:
-        super().__init__(coordinator)
-        self._attr_unique_id = f"{entry.entry_id}_news"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry.entry_id)},
-            name="Vklass",
-            manufacturer="Vklass",
-            entry_type=DeviceEntryType.SERVICE,
-        )
-
-    async def async_update(self) -> None:
-        """Called by homeassistant.update_entity. Refreshes all Vklass data."""
-        await self.coordinator.async_request_refresh()
-
-    @property
-    def native_value(self) -> int:
-        return len(self.coordinator.data.get("news") or [])
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        return news_attributes(self.coordinator.data.get("news") or [])
-
-
 @dataclass(frozen=True, kw_only=True)
 class VklassServiceSensorDescription(SensorEntityDescription):
-    value_fn: Callable[[dict[str, Any]], StateType]
+    value_fn: Callable[[VklassData], StateType]
+    attrs_fn: Callable[[VklassData], dict[str, Any]] | None = None
 
 
 SERVICE_SENSORS: tuple[VklassServiceSensorDescription, ...] = (
+    VklassServiceSensorDescription(
+        key="news",
+        translation_key="news",
+        icon="mdi:newspaper-variant-outline",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.news_summary.count,
+        attrs_fn=lambda d: d.news_summary.as_attributes(),
+    ),
     VklassServiceSensorDescription(
         key="messages",
         translation_key="messages",
         icon="mdi:message-badge-outline",
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda d: (d.get("scoreboard") or {}).get("messages"),
+        value_fn=lambda d: d.scoreboard.get("messages"),
     ),
     VklassServiceSensorDescription(
         key="notifications",
         translation_key="notifications",
         icon="mdi:bell-outline",
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda d: (d.get("scoreboard") or {}).get("notifications"),
+        value_fn=lambda d: d.scoreboard.get("notifications"),
     ),
 )
 
@@ -233,6 +213,11 @@ class VklassServiceSensor(CoordinatorEntity[VklassCoordinator], SensorEntity):
     def native_value(self) -> StateType:
         return self.entity_description.value_fn(self.coordinator.data)
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        fn = self.entity_description.attrs_fn
+        return fn(self.coordinator.data) if fn else None
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -240,10 +225,10 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
-    entities: list[SensorEntity] = [VklassNewsSensor(coordinator, entry)]
+    entities: list[SensorEntity] = []
     entities.extend(VklassServiceSensor(coordinator, entry, d) for d in SERVICE_SENSORS)
     entities_by_child: dict[str, list] = {}
-    for child_name in coordinator.data["children"]:
+    for child_name in coordinator.data.children:
         # Grades and course judgements are always created. Their values stay unknown until a school id is known.
         descriptions = (*CHILD_SENSORS, *GRADE_SENSORS, *COURSE_SENSORS)
         child_entities = [

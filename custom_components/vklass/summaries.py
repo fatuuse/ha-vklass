@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime, time, timedelta
-from typing import Any
+from typing import Any, Final
 
 from .const import (
     IDROTT_CATEGORY,
@@ -19,6 +19,7 @@ from .const import (
     PRESENCE_START,
     SESSION_SEPARATOR,
 )
+from .models import NewsSummary
 
 
 def _span(event: dict[str, Any]) -> tuple[datetime, datetime]:
@@ -119,10 +120,10 @@ def _care_state(entry: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
-WEEKDAY_NAMES = ["måndag", "tisdag", "onsdag", "torsdag", "fredag"]
+WEEKDAY_NAMES: Final = ["måndag", "tisdag", "onsdag", "torsdag", "fredag"]
 
 
-WEEKEND_START = 5  # Saturday
+WEEKEND_START: Final = 5  # Saturday
 
 
 def shown_week_monday(today: date) -> date:
@@ -322,7 +323,7 @@ def _label_date(label: str, today: date) -> date | None:
     return None
 
 
-MENU_SWITCH_TIME = time(15, 0)
+MENU_SWITCH_TIME: Final = time(15, 0)
 
 
 def summarize_menu(food: dict[str, list[str]], now: datetime) -> dict[str, Any]:
@@ -387,13 +388,13 @@ def next_lesson_boundary(
     return min(moments, default=None)
 
 
-NEWS_ARTICLE_LIMIT = 10
-NEWS_INTRO_LIMIT = 200
-NEWS_LATEST_TEXT_LIMIT = 4000
+NEWS_ARTICLE_LIMIT: Final = 10
+NEWS_INTRO_LIMIT: Final = 200
+NEWS_LATEST_TEXT_LIMIT: Final = 4000
 
 
-def news_attributes(news: list[dict[str, Any]]) -> dict[str, Any]:
-    """Attributes for the news sensor.
+def summarize_news(news: list[dict[str, Any]]) -> NewsSummary:
+    """Value and attributes for the news sensor.
 
     `articles` lists the 10 newest articles with a short intro and no body text. `latest_text` is the body
     of the newest article, capped, so an automation can read it and propose calendar events.
@@ -409,13 +410,32 @@ def news_attributes(news: list[dict[str, Any]]) -> dict[str, Any]:
     latest_text = (newest_first[0].get("text") or "") if newest_first else ""
     if len(latest_text) > NEWS_LATEST_TEXT_LIMIT:
         latest_text = latest_text[:NEWS_LATEST_TEXT_LIMIT] + "\u2026"
-    return {"count": len(news), "articles": articles, "latest_text": latest_text}
+    return NewsSummary(count=len(news), articles=articles, latest_text=latest_text)
 
 
-IDROTT_PATTERN = re.compile(r"\bidh\b|idrott|gympa|\bidr\b")
+IDROTT_PATTERN: Final = re.compile(r"\bidh\b|idrott|gympa|\bidr\b")
 
 
 def is_idrott(event: dict[str, Any]) -> bool:
     """An idrott lesson: code IDH, or a title that says idrott, gympa or idr. Vklass uses short codes like IDH."""
     text = f"{event.get('title') or ''} {event.get('code') or ''}".lower()
     return bool(IDROTT_PATTERN.search(text))
+
+
+def next_calendar_event(
+    events: list[dict[str, Any]],
+    now: datetime,
+    allowed_categories: set[str],
+    hide_multiday_all_day: bool,
+) -> dict[str, Any] | None:
+    """The earliest event that has not ended yet, among the ones the user allows."""
+    best: dict[str, Any] | None = None
+    for raw in events:
+        if raw["category"] not in allowed_categories or raw["cancelled"]:
+            continue
+        if hide_multiday_all_day and is_multiday_all_day(raw):
+            continue
+        end = datetime.fromisoformat(raw.get("end") or raw["start"])
+        if end >= now and (best is None or raw["start"] < best["start"]):
+            best = raw
+    return best

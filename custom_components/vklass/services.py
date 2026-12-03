@@ -13,7 +13,6 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import config_validation as cv
 
-from .api import VklassConnectionError
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -45,7 +44,7 @@ async def _handle_set_care_day(hass: HomeAssistant, call: ServiceCall) -> None:
         if loaded.state is not ConfigEntryState.LOADED:
             continue
         coordinator = loaded.runtime_data
-        children = (coordinator.data or {}).get("children", {})
+        children = coordinator.data.children
         if any(child.get("id") == student_id for child in children.values()):
             break
     else:
@@ -53,23 +52,15 @@ async def _handle_set_care_day(hass: HomeAssistant, call: ServiceCall) -> None:
             translation_domain=DOMAIN, translation_key="student_not_found"
         )
 
-    try:
-        await coordinator.client.set_care_day(
-            student_id,
-            call.data["school_id"],
-            call.data["date"],
-            call.data["start"],
-            call.data["end"],
-            call.data["on_leave"],
-            call.data["message"],
-        )
-    except VklassConnectionError as err:
-        raise HomeAssistantError(
-            translation_domain=DOMAIN,
-            translation_key="set_care_day_failed",
-            translation_placeholders={"error": str(err)},
-        ) from err
-    await coordinator.async_request_refresh()
+    await coordinator.async_set_care_day(
+        student_id,
+        call.data["school_id"],
+        call.data["date"],
+        call.data["start"],
+        call.data["end"],
+        call.data["on_leave"],
+        call.data["message"],
+    )
 
 
 def async_register_services(hass: HomeAssistant) -> None:

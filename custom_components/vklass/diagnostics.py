@@ -20,8 +20,7 @@ TO_REDACT = {DATA_USERNAME, DATA_PASSWORD, DATA_COOKIE}
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: VklassConfigEntry
 ) -> dict[str, Any]:
-    data = entry.runtime_data.data or {}
-    children = data.get("children", {})
+    data = entry.runtime_data.data
 
     return {
         "config": async_redact_data(dict(entry.data), TO_REDACT),
@@ -33,8 +32,8 @@ async def async_get_config_entry_diagnostics(
                     k for k, v in child.items() if v not in (None, [], {})
                 ),
             }
-            for child in children.values()
+            for child in data.children.values()
         ],
-        "news_items": len(data.get("news") or []),
-        "scoreboard_keys": sorted((data.get("scoreboard") or {}).keys()),
+        "news_items": len(data.news),
+        "scoreboard_keys": sorted(data.scoreboard.keys()),
     }

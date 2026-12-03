@@ -72,21 +72,9 @@ class VklassChildCalendar(VklassChildEntity, CalendarEntity):
 
     @property
     def event(self) -> CalendarEvent | None:
-        """The next event that has not ended yet, from the coordinator's 7-day window."""
-        now = datetime.now()
-        allowed = self._allowed()
-        best: dict[str, Any] | None = None
-        for raw in self.child.get("calendar_events") or []:
-            if raw["category"] not in allowed or raw["cancelled"] or self._hidden(raw):
-                continue
-            end = (
-                datetime.fromisoformat(raw["end"])
-                if raw.get("end")
-                else datetime.fromisoformat(raw["start"])
-            )
-            if end >= now and (best is None or raw["start"] < best["start"]):
-                best = raw
-        return _to_calendar_event(best) if best else None
+        """The next event that has not ended yet, computed by the coordinator."""
+        raw = self.child.get("next_calendar_event")
+        return _to_calendar_event(raw) if raw else None
 
     async def async_get_events(
         self, hass: HomeAssistant, start_date: datetime, end_date: datetime
@@ -113,7 +101,7 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     entities_by_child: dict[str, list] = {
         key: [VklassChildCalendar(coordinator, entry, key)]
-        for key, child in coordinator.data["children"].items()
+        for key, child in coordinator.data.children.items()
         if child["id"] is not None
     }
     async_add_entities(e for elist in entities_by_child.values() for e in elist)

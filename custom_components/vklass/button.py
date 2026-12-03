@@ -16,6 +16,7 @@ from .api import VklassAuthError, VklassConnectionError
 from .const import DOMAIN
 from .coordinator import VklassCoordinator
 from .entity import VklassChildEntity, async_track_child_removal
+from .models import AbsenceReportResult
 
 
 class VklassReportAbsenceButton(VklassChildEntity, ButtonEntity):
@@ -42,7 +43,7 @@ class VklassReportAbsenceButton(VklassChildEntity, ButtonEntity):
                 translation_placeholders={"error": str(err)},
             ) from err
 
-        if result == "already_absent":
+        if result is AbsenceReportResult.ALREADY_ABSENT:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="absence_already_reported"
             )
@@ -75,7 +76,7 @@ async def async_setup_entry(
             VklassReportAbsenceButton(coordinator, entry, key),
             VklassUpdateButton(coordinator, entry, key),
         ]
-        for key, child in coordinator.data["children"].items()
+        for key, child in coordinator.data.children.items()
         if child["id"] is not None
     }
     async_add_entities(e for elist in entities_by_child.values() for e in elist)
