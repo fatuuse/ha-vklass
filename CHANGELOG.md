@@ -1,5 +1,27 @@
+## Unreleased
+
+- New number entity "Keepalive interval" (disabled by default) on the Vklass device. It sets the minutes between keepalive pings and is kept over restarts. Disabling it goes back to 10 minutes.
+- Keepalive checks the session without signing in again and logs the idle time at debug: "Keepalive: session alive/expired after N min idle". An expired password session then signs in again. An expired cookie session starts re-authentication as before.
+- `examples/keepalive_test.yaml`: logger settings and an automation that raises the interval step by step from 10 minutes, to find how long a session lasts.
+- The full refresh runs at 07:00 and 17:00 (local time) and at start-up, instead of every 8 hours.
+- Code review against the project rules:
+  - `__init__.py` is thin. Timers and the options listener moved to `VklassCoordinator.async_start`.
+  - The `set_care_day` service no longer calls the API client itself. It goes through `VklassCoordinator.async_set_care_day`.
+  - The news sensor's properties only return data. The count and attributes are built once per refresh (`news_summary`).
+  - Constants use `Final`.
+  - `UpdateFailed` and `ConfigEntryAuthFailed` messages are translatable (`update_failed`, `login_failed`).
+  - The "session has expired" warning is logged once, not on every keepalive until the user logs in again.
+  - Failing care, absence and scoreboard fetches warn once, then log at debug until they recover.
+  - The coordinator's data is a dataclass (`VklassData`), the news summary is `NewsSummary`, and the absence result is the `AbsenceReportResult` StrEnum (`models.py`).
+  - The news sensor uses an entity description like the other sensors. Its entity id and unique id are unchanged.
+  - The calendar entity's `event` property only converts data. The coordinator computes the next event (`next_calendar_event`).
+- Tests: the coordinator, its translated errors, the one-time warning, the Repairs issue and the options listener are tested without Home Assistant.
+
+- Added `ORGANISATIONS.md`: the organisations in the drop-down list on the Vklass login page, with their ids. Linked from both READMEs.
+
 ## 0.4.4
 
+- Tests: `pytest.ini` sets `asyncio_default_fixture_loop_scope = function`, which removes the pytest-asyncio deprecation warning.
 - Added a Swedish README, `README.sv.md`, linked from `README.md`.
 - README: removed "(alpha)" from the title and the alpha status note.
 - Care time states now use a plain hyphen (`08:00-15:30`) instead of an en dash.

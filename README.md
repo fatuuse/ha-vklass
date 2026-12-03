@@ -45,12 +45,14 @@ In the same dialog you can choose which calendar categories appear in the **Sche
 Children are found on the Vklass welcome page. A child that is referenced there but has no card
 gets the placeholder name `Student <id>` until its card can be read.
 
+The organisations in the drop-down list on the Vklass login page are listed in [ORGANISATIONS.md](ORGANISATIONS.md).
+
 ## Refresh schedule
 
-- **Full refresh:** every 8 hours.
+- **Full refresh:** at 07:00 and 17:00, and when Home Assistant starts.
 - **Attendance and care times:** every 15 minutes on weekdays from 07:00 to 09:30 and from 15:00 to 17:00, so you
   can see whether a child has arrived or been picked up.
-- **Keepalive:** every 10 minutes. It only keeps the session alive.
+- **Keepalive:** every 10 minutes. It only keeps the session alive. The disabled entity "Keepalive interval" changes it, for testing how long a session lasts. See [examples/keepalive_test.yaml](examples/keepalive_test.yaml).
 - **Next lesson** is recalculated 10 minutes after each lesson starts, and just after it ends.
 - **Other clock-dependent values** such as today, the lunch switch at 15:00 and the week shown from Saturday are
   recalculated once an hour from stored data. Vklass is not called for this.
