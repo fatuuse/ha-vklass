@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import importlib
+import logging
 import pathlib
 import sys
 import types
+from datetime import timedelta
 from types import SimpleNamespace
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -21,8 +23,7 @@ _pkg.__path__ = [str(ROOT / "custom_components" / "vklass")]
 sys.modules[PKG] = _pkg
 # diagnostics, services and button do `from . import VklassConfigEntry`; avoid importing the real __init__.
 _pkg.VklassConfigEntry = object  # type: ignore[attr-defined]
-# entity.py and coordinator.py need Home Assistant base classes the stub does not model; replace them.
-sys.modules[f"{PKG}.coordinator"] = types.SimpleNamespace(VklassCoordinator=object)  # type: ignore[assignment]
+# entity.py needs Home Assistant base classes the stub does not model; replace it.
 sys.modules[f"{PKG}.entity"] = types.SimpleNamespace(  # type: ignore[assignment]
     VklassChildEntity=type("VklassChildEntity", (), {}),
     async_track_child_removal=lambda *a, **k: None,
@@ -32,6 +33,8 @@ api = importlib.import_module(f"{PKG}.api")
 diagnostics = importlib.import_module(f"{PKG}.diagnostics")
 services = importlib.import_module(f"{PKG}.services")
 button = importlib.import_module(f"{PKG}.button")
+models = importlib.import_module(f"{PKG}.models")
+coordinator_module = importlib.import_module(f"{PKG}.coordinator")
 HomeAssistantError = sys.modules["homeassistant.exceptions"].HomeAssistantError
 Unauthorized = sys.modules["homeassistant.exceptions"].Unauthorized
 
@@ -47,8 +50,8 @@ async def test_diagnostics_redacts_credentials_and_omits_names_and_ids():
         },
         options={"school_ids": {"111111": 222222}},
         runtime_data=SimpleNamespace(
-            data={
-                "children": {
+            data=SimpleNamespace(
+                children={
                     "111111": {
                         "name": "Test Child A",
                         "id": 111111,
@@ -57,9 +60,9 @@ async def test_diagnostics_redacts_credentials_and_omits_names_and_ids():
                         "empty": [],
                     }
                 },
-                "news": [1, 2],
-                "scoreboard": {"b": 1, "a": 2},
-            }
+                news=[1, 2],
+                scoreboard={"b": 1, "a": 2},
+            )
         ),
     )
     result = await diagnostics.async_get_config_entry_diagnostics(None, entry)
@@ -96,14 +99,20 @@ class _Client:
             raise self.error
 
 
-class _Coordinator:
-    def __init__(self, client: _Client) -> None:
-        self.client = client
-        self.data = {"children": {"111111": {"id": 111111}}}
-        self.refreshed = 0
+def _coordinator(client: _Client):
+    """The real coordinator object, built without Home Assistant (no __init__)."""
+    coordinator = coordinator_module.VklassCoordinator.__new__(
+        coordinator_module.VklassCoordinator
+    )
+    coordinator.client = client
+    coordinator.data = SimpleNamespace(children={"111111": {"id": 111111}})
+    coordinator.refreshed = 0
 
-    async def async_request_refresh(self) -> None:
-        self.refreshed += 1
+    async def refresh() -> None:
+        coordinator.refreshed += 1
+
+    coordinator.async_request_refresh = refresh
+    return coordinator
 
 
 def _hass(coordinator, *, user=None, loaded=True):
@@ -137,14 +146,14 @@ def _call(user_id=None, student_id=111111):
 
 
 async def test_service_runs_for_a_system_call_and_refreshes():
-    coordinator = _Coordinator(_Client())
+    coordinator = _coordinator(_Client())
     await services._handle_set_care_day(_hass(coordinator), _call())
     assert len(coordinator.client.calls) == 1
     assert coordinator.refreshed == 1
 
 
 async def test_service_rejects_a_non_admin_user():
-    coordinator = _Coordinator(_Client())
+    coordinator = _coordinator(_Client())
     hass = _hass(coordinator, user=SimpleNamespace(is_admin=False))
     try:
         await services._handle_set_care_day(hass, _call(user_id="u1"))
@@ -156,14 +165,14 @@ async def test_service_rejects_a_non_admin_user():
 
 
 async def test_service_allows_an_admin_user():
-    coordinator = _Coordinator(_Client())
+    coordinator = _coordinator(_Client())
     hass = _hass(coordinator, user=SimpleNamespace(is_admin=True))
     await services._handle_set_care_day(hass, _call(user_id="u1"))
     assert len(coordinator.client.calls) == 1
 
 
 async def test_service_unknown_student_raises_a_translated_error():
-    coordinator = _Coordinator(_Client())
+    coordinator = _coordinator(_Client())
     try:
         await services._handle_set_care_day(
             _hass(coordinator), _call(student_id=999999)
@@ -176,7 +185,7 @@ async def test_service_unknown_student_raises_a_translated_error():
 
 
 async def test_service_connection_error_is_translated_with_the_reason():
-    coordinator = _Coordinator(_Client(api.VklassConnectionError("boom")))
+    coordinator = _coordinator(_Client(api.VklassConnectionError("boom")))
     try:
         await services._handle_set_care_day(_hass(coordinator), _call())
     except HomeAssistantError as err:
@@ -208,7 +217,7 @@ def _absence_button(result=None, error: Exception | None = None):
 
 
 async def test_absence_button_refreshes_after_success():
-    obj = _absence_button(result="reported")
+    obj = _absence_button(result=models.AbsenceReportResult.REPORTED)
     await obj.async_press()
     assert obj.coordinator.refreshed == 1
 
@@ -226,7 +235,9 @@ async def test_absence_button_maps_errors_to_translated_errors():
         else:
             raise AssertionError(key)
     try:
-        await _absence_button(result="already_absent").async_press()
+        await _absence_button(
+            result=models.AbsenceReportResult.ALREADY_ABSENT
+        ).async_press()
     except HomeAssistantError as err:
         assert err.translation_key == "absence_already_reported"
     else:
@@ -244,6 +255,173 @@ async def test_update_button_refreshes():
     obj.coordinator = _C()
     await obj.async_press()
     assert obj.coordinator.refreshed == 1
+
+
+# ── coordinator: session expiry, translated errors, thin setup ──────────────
+def _bare_coordinator():
+    coordinator = coordinator_module.VklassCoordinator.__new__(
+        coordinator_module.VklassCoordinator
+    )
+    coordinator.hass = object()
+    coordinator.reauth_started = 0
+    coordinator.config_entry = SimpleNamespace(
+        async_start_reauth=lambda hass: setattr(
+            coordinator, "reauth_started", coordinator.reauth_started + 1
+        ),
+    )
+    coordinator._issue_id = "session_expired_test"
+    coordinator._expired_logged = False
+    coordinator._keepalive_interval = coordinator_module.KEEPALIVE_INTERVAL
+    coordinator._keepalive_unsub = None
+    return coordinator
+
+
+class _LogCapture(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__(level=logging.WARNING)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.messages.append(record.getMessage())
+
+
+async def test_session_expired_logs_once_but_keeps_the_repairs_issue_and_reauth():
+    coordinator = _bare_coordinator()
+    capture = _LogCapture()
+    logger = logging.getLogger(coordinator_module.__name__)
+    logger.addHandler(capture)
+    try:
+        for _ in range(3):
+            coordinator._session_expired()
+    finally:
+        logger.removeHandler(capture)
+    assert len(capture.messages) == 1
+    assert coordinator.reauth_started == 3
+    issues = sys.modules["homeassistant.helpers.issue_registry"].recorded
+    assert ("create", "session_expired_test") in issues
+
+
+async def test_a_working_refresh_removes_the_issue_and_allows_a_new_warning():
+    coordinator = _bare_coordinator()
+    coordinator._session_expired()
+    coordinator._session_ok()
+    assert coordinator._expired_logged is False
+    assert ("delete", "session_expired_test") in sys.modules[
+        "homeassistant.helpers.issue_registry"
+    ].recorded
+
+
+async def test_update_errors_are_translated():
+    coordinator = _bare_coordinator()
+    cases = [
+        (api.VklassAuthError("nope"), "login_failed"),
+        (api.VklassConnectionError("down"), "update_failed"),
+    ]
+    for error, key in cases:
+
+        async def fetch(error=error):
+            raise error
+
+        coordinator._async_fetch = fetch
+        try:
+            await coordinator._async_update_data()
+        except HomeAssistantError as err:
+            assert err.translation_key == key
+            assert err.translation_placeholders == {"error": str(error)}
+        else:
+            raise AssertionError(key)
+
+
+async def test_options_listener_reloads_only_when_options_changed():
+    coordinator = _bare_coordinator()
+    coordinator.applied_options = {"a": 1}
+    reloaded: list[str] = []
+
+    async def reload(entry_id):
+        reloaded.append(entry_id)
+
+    hass = SimpleNamespace(config_entries=SimpleNamespace(async_reload=reload))
+    same = SimpleNamespace(options={"a": 1}, entry_id="e1")
+    changed = SimpleNamespace(options={"a": 2}, entry_id="e1")
+    await coordinator._async_options_updated(hass, same)
+    assert reloaded == []
+    await coordinator._async_options_updated(hass, changed)
+    assert reloaded == ["e1"]
+
+
+async def test_async_start_registers_timers_and_listener_for_unload():
+    coordinator = _bare_coordinator()
+    coordinator.cancel_boundary = lambda: None
+    unloads: list[object] = []
+    entry = SimpleNamespace(
+        async_on_unload=unloads.append,
+        add_update_listener=lambda listener: lambda: None,
+    )
+    coordinator.async_start(entry)
+    assert len(unloads) == 6
+
+
+class _KeepaliveClient:
+    def __init__(self, alive: bool) -> None:
+        self.alive = alive
+        self.relogins = 0
+
+    def idle_seconds(self) -> float:
+        return 47 * 60
+
+    async def check_session(self) -> bool:
+        return self.alive
+
+    async def relogin(self) -> None:
+        self.relogins += 1
+
+
+def _keepalive_coordinator(alive: bool, cookie: bool):
+    coordinator = _bare_coordinator()
+    coordinator.client = _KeepaliveClient(alive)
+    coordinator.config_entry.data = {"cookie": "TEST-COOKIE"} if cookie else {}
+    coordinator._keepalive_paused = lambda: False
+    return coordinator
+
+
+async def test_keepalive_logs_idle_minutes_when_alive():
+    coordinator = _keepalive_coordinator(alive=True, cookie=False)
+    capture = _LogCapture()
+    capture.setLevel(logging.DEBUG)
+    logger = logging.getLogger(coordinator_module.__name__)
+    logger.addHandler(capture)
+    logger.setLevel(logging.DEBUG)
+    try:
+        await coordinator.async_keepalive()
+    finally:
+        logger.removeHandler(capture)
+    assert "Keepalive: session alive after 47 min idle" in capture.messages
+    assert coordinator.client.relogins == 0
+
+
+async def test_expired_password_session_signs_in_again():
+    coordinator = _keepalive_coordinator(alive=False, cookie=False)
+    await coordinator.async_keepalive()
+    assert coordinator.client.relogins == 1
+    assert coordinator.reauth_started == 0
+
+
+async def test_expired_cookie_session_starts_reauth():
+    coordinator = _keepalive_coordinator(alive=False, cookie=True)
+    await coordinator.async_keepalive()
+    assert coordinator.client.relogins == 0
+    assert coordinator.reauth_started == 1
+
+
+def test_keepalive_interval_change_restarts_the_timer():
+    coordinator = _bare_coordinator()
+    started: list[int] = []
+    coordinator._start_keepalive = lambda: started.append(1)
+    coordinator.async_set_keepalive_interval(coordinator_module.KEEPALIVE_INTERVAL)
+    assert started == []
+    coordinator.async_set_keepalive_interval(timedelta(minutes=30))
+    assert started == [1]
+    assert coordinator._keepalive_interval == timedelta(minutes=30)
 
 
 if __name__ == "__main__":

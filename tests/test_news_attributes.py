@@ -31,26 +31,26 @@ def _articles(n):
 
 
 def test_ten_newest_articles_only():
-    attrs = summaries.news_attributes(_articles(12))
+    attrs = summaries.summarize_news(_articles(12)).as_attributes()
     assert attrs["count"] == 12
     assert len(attrs["articles"]) == 10
     assert attrs["articles"][0]["publish_date"] == "2026-11-12"
 
 
 def test_intros_are_capped_at_200_characters():
-    for article in summaries.news_attributes(_articles(12))["articles"]:
+    for article in summaries.summarize_news(_articles(12)).articles:
         assert len(article["intro"]) <= 201  # 200 characters plus the ellipsis
 
 
 def test_body_text_is_not_in_the_list_but_the_newest_body_is_in_latest_text():
-    attrs = summaries.news_attributes(_articles(3))
+    attrs = summaries.summarize_news(_articles(3)).as_attributes()
     assert all("text" not in a for a in attrs["articles"])
     assert attrs["latest_text"].startswith("Body 3")
     assert len(attrs["latest_text"]) <= 4001
 
 
 def test_no_articles_gives_empty_latest_text():
-    attrs = summaries.news_attributes([])
+    attrs = summaries.summarize_news([]).as_attributes()
     assert attrs == {"count": 0, "articles": [], "latest_text": ""}
 
 
