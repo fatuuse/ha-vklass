@@ -45,12 +45,14 @@ I samma dialogruta kan du välja vilka kalenderkategorier som visas i kalendern 
 Barnen hittas på Vklass välkomstsida. Ett barn som nämns där men saknar kort får platshållarnamnet
 `Student <id>` tills kortet kan läsas.
 
+Organisationerna i rullistan på Vklass inloggningssida finns listade i [ORGANISATIONS.md](ORGANISATIONS.md).
+
 ## Uppdateringsschema
 
-- **Full uppdatering:** var 8:e timme.
+- **Full uppdatering:** kl. 07:00 och 17:00, samt när Home Assistant startar.
 - **Närvaro och omsorgstider:** var 15:e minut på vardagar kl. 07:00–09:30 och kl. 15:00–17:00, så att du
   kan se om ett barn har kommit eller blivit hämtat.
-- **Keepalive:** var 10:e minut. Den håller bara sessionen vid liv.
+- **Keepalive:** var 10:e minut. Den håller bara sessionen vid liv. Den inaktiverade entiteten "Keepalive-intervall" ändrar tiden, för att testa hur länge en session håller. Se [examples/keepalive_test.yaml](examples/keepalive_test.yaml).
 - **Nästa lektion** räknas om 10 minuter efter att varje lektion har börjat och strax efter att den har slutat.
 - **Andra klockberoende värden**, som idag, lunchbytet kl. 15:00 och veckan som visas från lördag, räknas om
   en gång i timmen från sparad data. Vklass anropas inte för detta.

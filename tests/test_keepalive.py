@@ -79,5 +79,28 @@ async def test_unchanged_cookie_is_not_reported():
     assert updates == []
 
 
+async def test_check_session_is_true_for_json():
+    session = ScoreboardSession(json.dumps({"notifications": 0}))
+    client = api.VklassClient(session, "test-user", "test-pass")
+    client._authenticated = True
+    assert await client.check_session() is True
+    assert client.idle_seconds() < 5
+
+
+async def test_check_session_is_false_on_redirect_and_does_not_sign_in():
+    session = FakeSession(lambda method, url, **kw: FakeResp(status=302, text=""))
+    client = api.VklassClient(session, "test-user", "test-pass")
+    client._authenticated = True
+    assert await client.check_session() is False
+    assert [c["url"] for c in session.calls] == [api.SCOREBOARD_URL]
+
+
+async def test_check_session_is_false_for_an_html_page():
+    client = api.VklassClient(
+        ScoreboardSession("<html>login</html>"), cookie="TEST-COOKIE"
+    )
+    assert await client.check_session() is False
+
+
 if __name__ == "__main__":
     run_tests(globals())

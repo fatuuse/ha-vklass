@@ -123,10 +123,15 @@ def test_all_platforms_call_async_track_child_removal():
 
 # ── Change 6: news sensor caps intros and count ───────────────────────────────
 def test_news_sensor_caps_intro_and_article_count():
-    source = (INTEGRATION / "summaries.py").read_text()
-    assert "count" in source
-    assert "NEWS_INTRO_LIMIT = 200" in source
-    assert "NEWS_ARTICLE_LIMIT = 10" in source
+    summaries = importlib.import_module(f"{PKG}.summaries")
+    news = [
+        {"publish_date": f"2026-01-{day:02d}", "intro": "x" * 500, "text": "body"}
+        for day in range(1, 13)
+    ]
+    attrs = summaries.summarize_news(news).as_attributes()
+    assert attrs["count"] == 12
+    assert len(attrs["articles"]) == summaries.NEWS_ARTICLE_LIMIT == 10
+    assert len(attrs["articles"][0]["intro"]) == summaries.NEWS_INTRO_LIMIT + 1
 
 
 # ── Change 7: migration stub ─────────────────────────────────────────────────

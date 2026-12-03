@@ -90,7 +90,7 @@ async def async_setup_entry(
             VklassChildBinarySensor(coordinator, entry, key, d)
             for d in CHILD_BINARY_SENSORS
         ]
-        for key in coordinator.data["children"]
+        for key in coordinator.data.children
     }
     async_add_entities(
         e for child_entities in entities_by_child.values() for e in child_entities

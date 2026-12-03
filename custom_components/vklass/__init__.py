@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import logging
+from typing import Final
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.event import async_track_time_interval
 
-from .const import KEEPALIVE_INTERVAL, PRESENCE_INTERVAL, RECOMPUTE_INTERVAL
 from .coordinator import VklassCoordinator
 from .services import async_register_services
 
@@ -20,11 +19,12 @@ PLATFORMS = [
     Platform.BINARY_SENSOR,
     Platform.CALENDAR,
     Platform.BUTTON,
+    Platform.NUMBER,
 ]
 
 type VklassConfigEntry = ConfigEntry[VklassCoordinator]
 
-CONFIG_VERSION = 1
+CONFIG_VERSION: Final = 1
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: VklassConfigEntry) -> bool:
@@ -38,33 +38,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: VklassConfigEntry) -> bo
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
 
-    # Keepalive keeps the session (and a rotated cookie) alive between data updates
-    entry.async_on_unload(
-        async_track_time_interval(hass, coordinator.async_keepalive, KEEPALIVE_INTERVAL)
-    )
-    # Attendance and care times during school start
-    entry.async_on_unload(
-        async_track_time_interval(
-            hass, coordinator.async_presence_refresh, PRESENCE_INTERVAL
-        )
-    )
-    # Clock-dependent values, without network calls
-    entry.async_on_unload(
-        async_track_time_interval(hass, coordinator.async_recompute, RECOMPUTE_INTERVAL)
-    )
-    entry.async_on_unload(coordinator.cancel_boundary)
-    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
-
+    coordinator.async_start(entry)
     async_register_services(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
-
-
-async def _async_options_updated(hass: HomeAssistant, entry: VklassConfigEntry) -> None:
-    # Saving a rotated cookie also updates the entry. Only option changes should reload it.
-    if dict(entry.options) == entry.runtime_data.applied_options:
-        return
-    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: VklassConfigEntry) -> bool:

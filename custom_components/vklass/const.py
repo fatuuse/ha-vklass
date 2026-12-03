@@ -1,38 +1,40 @@
 """Constants for the Vklass integration."""
 
 from datetime import time, timedelta
+from typing import Final
 
-DOMAIN = "vklass"
+DOMAIN: Final = "vklass"
 
-LOGIN_PAGE = "https://auth.vklass.se/credentials"
-LOGIN_SIGNIN = f"{LOGIN_PAGE}/signin"
-BASE_URL = "https://custodian.vklass.se"
-HOME_URL = f"{BASE_URL}/Home/Welcome"
-NEWS_URL = f"{BASE_URL}/Home/News/"
-CALENDAR_URL = f"{BASE_URL}/Events/FullCalendar"
-CARE_URL = f"{BASE_URL}/CareSchedule/Overview/"
-SCOREBOARD_URL = f"{BASE_URL}/Account/Scoreboard"
-ABSENCE_URL = f"{BASE_URL}/Absence/Notify/"
+LOGIN_PAGE: Final = "https://auth.vklass.se/credentials"
+LOGIN_SIGNIN: Final = f"{LOGIN_PAGE}/signin"
+BASE_URL: Final = "https://custodian.vklass.se"
+HOME_URL: Final = f"{BASE_URL}/Home/Welcome"
+NEWS_URL: Final = f"{BASE_URL}/Home/News/"
+CALENDAR_URL: Final = f"{BASE_URL}/Events/FullCalendar"
+CARE_URL: Final = f"{BASE_URL}/CareSchedule/Overview/"
+SCOREBOARD_URL: Final = f"{BASE_URL}/Account/Scoreboard"
+ABSENCE_URL: Final = f"{BASE_URL}/Absence/Notify/"
 
 # Full refresh. Vklass is called only this often, plus the presence refresh below.
-UPDATE_INTERVAL = timedelta(hours=8)
+# Full refresh at these local hours (and once at start-up)
+FULL_REFRESH_HOURS: Final = (7, 17)
 # Presence (attendance and care times) during school start, on weekdays only
-PRESENCE_INTERVAL = timedelta(minutes=15)
-PRESENCE_START = time(7, 0)
-PRESENCE_END = time(9, 30)
+PRESENCE_INTERVAL: Final = timedelta(minutes=15)
+PRESENCE_START: Final = time(7, 0)
+PRESENCE_END: Final = time(9, 30)
 # Check-in in the afternoon, the same refresh
-PRESENCE_AFTERNOON_START = time(15, 0)
-PRESENCE_AFTERNOON_END = time(17, 0)
+PRESENCE_AFTERNOON_START: Final = time(15, 0)
+PRESENCE_AFTERNOON_END: Final = time(17, 0)
 # Recompute time-dependent values from stored data. No network calls.
-RECOMPUTE_INTERVAL = timedelta(hours=1)
-CALENDAR_DAYS = 7
-REQUEST_TIMEOUT = 20
-IDROTT_CODE = "idh"
-LESSON_EVENT_TYPE = 1
-NEWS_DAYS = 3
+RECOMPUTE_INTERVAL: Final = timedelta(hours=1)
+CALENDAR_DAYS: Final = 7
+REQUEST_TIMEOUT: Final = 20
+IDROTT_CODE: Final = "idh"
+LESSON_EVENT_TYPE: Final = 1
+NEWS_DAYS: Final = 3
 
 # Options key: {"<student id>": <elementary school id>}
-OPTION_SCHOOL_IDS = "school_ids"
+OPTION_SCHOOL_IDS: Final = "school_ids"
 
 # Calendar categories, derived from the CSS class Vklass puts on each event.
 CATEGORY_BY_CLASS = {
@@ -49,36 +51,43 @@ CATEGORY_BY_EVENT_TYPE = {
     8: "vacantday",
     16: "plan",
 }
-CALENDAR_CATEGORIES = ("lecture", "event", "assignment", "plan", "vacantday", "other")
+CALENDAR_CATEGORIES: Final = (
+    "lecture",
+    "event",
+    "assignment",
+    "plan",
+    "vacantday",
+    "other",
+)
 
 # Event type 4 (calendar event) is treated as a lesson, but never as idrott.
-LESSON_CATEGORIES = ("lecture", "event")
-IDROTT_CATEGORY = "lecture"
-SESSION_SEPARATOR = " | "
+LESSON_CATEGORIES: Final = ("lecture", "event")
+IDROTT_CATEGORY: Final = "lecture"
+SESSION_SEPARATOR: Final = " | "
 
-OPTION_CALENDAR_CATEGORIES = "calendar_categories"
+OPTION_CALENDAR_CATEGORIES: Final = "calendar_categories"
 
 # Config entry data keys. Same strings as Home Assistant's CONF_USERNAME and CONF_PASSWORD.
-DATA_USERNAME = "username"
-DATA_PASSWORD = "password"
-DATA_COOKIE = "cookie"
-CONF_AUTH_METHOD = "auth_method"
+DATA_USERNAME: Final = "username"
+DATA_PASSWORD: Final = "password"
+DATA_COOKIE: Final = "cookie"
+CONF_AUTH_METHOD: Final = "auth_method"
 
-AUTH_PASSWORD = "password"
-AUTH_COOKIE = "cookie"
+AUTH_PASSWORD: Final = "password"
+AUTH_COOKIE: Final = "cookie"
 
 # The Vklass session cookie. It is set on the parent domain so every Vklass host receives it.
-COOKIE_NAME = "se.vklass.authentication"
-COOKIE_DOMAIN = ".vklass.se"
+COOKIE_NAME: Final = "se.vklass.authentication"
+COOKIE_DOMAIN: Final = ".vklass.se"
 
 # Keepalive: a request to the scoreboard every 10 minutes keeps the Vklass session alive.
-KEEPALIVE_INTERVAL = timedelta(minutes=10)
+KEEPALIVE_INTERVAL: Final = timedelta(minutes=10)
 # Password logins skip keepalive between these hours (local time). Cookie logins always keep alive.
-KEEPALIVE_QUIET_START_HOUR = 22
-KEEPALIVE_QUIET_END_HOUR = 6
+KEEPALIVE_QUIET_START_HOUR: Final = 22
+KEEPALIVE_QUIET_END_HOUR: Final = 6
 
 # Hide all-day events that span several days (for example a term or a plan) from the calendar.
-OPTION_HIDE_MULTIDAY_ALLDAY = "hide_multiday_all_day"
+OPTION_HIDE_MULTIDAY_ALLDAY: Final = "hide_multiday_all_day"
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -87,4 +96,4 @@ USER_AGENT = (
 )
 
 # Recalculate this long after a lesson starts (lets arrivals show up before the sensor updates)
-LESSON_START_RECALC_DELAY = timedelta(minutes=10)
+LESSON_START_RECALC_DELAY: Final = timedelta(minutes=10)

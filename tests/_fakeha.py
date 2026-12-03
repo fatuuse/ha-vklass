@@ -54,6 +54,8 @@ def _redact(data: dict[str, Any], to_redact: set[str]) -> dict[str, Any]:
 
 
 def install() -> None:
+    if "homeassistant" in sys.modules:
+        return
     if importlib.util.find_spec("homeassistant") is not None:
         return
     _module("homeassistant")
@@ -68,7 +70,11 @@ def install() -> None:
         ),
     )
     _module(
-        "homeassistant.core", HomeAssistant=_Any, ServiceCall=_Any, callback=lambda f: f
+        "homeassistant.core",
+        CALLBACK_TYPE=_Any,
+        HomeAssistant=_Any,
+        ServiceCall=_Any,
+        callback=lambda f: f,
     )
     _module(
         "homeassistant.exceptions",
@@ -79,6 +85,29 @@ def install() -> None:
     _module("homeassistant.helpers")
     _module("homeassistant.helpers.entity_platform", AddEntitiesCallback=_Any)
     _module("homeassistant.helpers.device_registry", DeviceInfo=dict)
+    _module(
+        "homeassistant.helpers.aiohttp_client",
+        async_create_clientsession=lambda hass: None,
+    )
+    _module(
+        "homeassistant.helpers.event",
+        async_call_later=lambda *a, **k: lambda: None,
+        async_track_time_interval=lambda *a, **k: lambda: None,
+        async_track_time_change=lambda *a, **k: lambda: None,
+    )
+    issues: list[tuple[str, str]] = []
+    ir = _module(
+        "homeassistant.helpers.issue_registry",
+        IssueSeverity=types.SimpleNamespace(ERROR="error"),
+        async_create_issue=lambda hass, domain, issue_id, **kw: issues.append(
+            ("create", issue_id)
+        ),
+        async_delete_issue=lambda hass, domain, issue_id: issues.append(
+            ("delete", issue_id)
+        ),
+        recorded=issues,
+    )
+    sys.modules["homeassistant.helpers"].issue_registry = ir  # type: ignore[attr-defined]
     _module(
         "homeassistant.helpers.update_coordinator",
         CoordinatorEntity=_Any,

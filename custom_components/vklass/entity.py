@@ -34,7 +34,7 @@ class VklassChildEntity(CoordinatorEntity[VklassCoordinator]):
     ) -> None:
         super().__init__(coordinator)
         self._child_key = child_key
-        child = coordinator.data["children"][child_key]
+        child = coordinator.data.children[child_key]
 
         self._attr_unique_id = f"{entry.entry_id}_{child_key}_{key}"
         self._attr_device_info = DeviceInfo(
@@ -52,13 +52,11 @@ class VklassChildEntity(CoordinatorEntity[VklassCoordinator]):
 
     @property
     def child(self) -> dict[str, Any]:
-        return self.coordinator.data["children"].get(self._child_key, {})
+        return self.coordinator.data.children.get(self._child_key, {})
 
     @property
     def available(self) -> bool:
-        return (
-            super().available and self._child_key in self.coordinator.data["children"]
-        )
+        return super().available and self._child_key in self.coordinator.data.children
 
 
 @callback
@@ -74,7 +72,7 @@ def async_track_child_removal(
     """
 
     async def _listener() -> None:
-        current = set(coordinator.data.get("children", {}).keys())
+        current = set(coordinator.data.children.keys())
         for key in list(entities_by_child.keys()):
             if key not in current:
                 for entity in entities_by_child.pop(key):

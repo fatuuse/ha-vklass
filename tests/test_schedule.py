@@ -1,4 +1,4 @@
-"""Refresh schedule: 8 hours for the full refresh, 15 minutes during school start, keepalive unchanged,
+"""Refresh schedule: full refresh at 07 and 17, 15 minutes during school start, keepalive unchanged,
 and a window check that only allows weekdays. Invented data only."""
 
 from __future__ import annotations
@@ -19,8 +19,8 @@ const = importlib.import_module(f"{PKG}.const")
 summaries = importlib.import_module(f"{PKG}.summaries")
 
 
-def test_full_refresh_is_every_8_hours():
-    assert const.UPDATE_INTERVAL == timedelta(hours=8)
+def test_full_refresh_is_at_07_and_17():
+    assert const.FULL_REFRESH_HOURS == (7, 17)
 
 
 def test_keepalive_stays_every_10_minutes():

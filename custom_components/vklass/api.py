@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable, Mapping
 from datetime import date, datetime, timedelta
 from http.cookies import SimpleCookie
-from typing import Any
+from typing import Any, Final
 from urllib.parse import urljoin
 
 import aiohttp
@@ -41,6 +41,7 @@ from .const import (
     SCOREBOARD_URL,
     USER_AGENT,
 )
+from .models import AbsenceReportResult
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -51,7 +52,7 @@ CHILD_CARD_RE = re.compile(
     r'<div class="vk-student-card">([\s\S.]*?)'
     r"(?:</div>\r\n\t\t\t\t\t\r\n\r\n|</div>\r\n\t\t\t</vkau-swipe>)"
 )
-NAME_RE = re.compile(r"<h2.*>(.*?)</h2>")
+NAME_RE: Final = re.compile(r"<h2.*>(.*?)</h2>")
 CARETIME_RE = re.compile(
     r'<a class="vk-link" href="#/CareSchedule/Overview">.*?<span class="vk-link__text">(.*?)</span>'
 )
@@ -75,6 +76,10 @@ class VklassAuthError(Exception):
 
 class VklassConnectionError(Exception):
     """Vklass could not be reached or returned unexpected data."""
+
+
+class VklassSessionExpiredError(VklassConnectionError):
+    """The session was refused and no new sign-in was attempted."""
 
 
 class VklassNoChildrenError(VklassConnectionError):
@@ -136,6 +141,7 @@ class VklassClient:
         self._lock = asyncio.Lock()
         self._authenticated = False
         self._last_login = 0.0
+        self._last_activity = time.monotonic()
         if cookie is not None:
             morsel: SimpleCookie = SimpleCookie()
             morsel[COOKIE_NAME] = cookie
@@ -147,6 +153,16 @@ class VklassClient:
     async def login(self) -> None:
         async with self._lock:
             await self._login()
+
+    async def relogin(self) -> None:
+        """Sign in again now, also when the session is believed to be active."""
+        async with self._lock:
+            self._authenticated = False
+            await self._login()
+
+    def idle_seconds(self) -> float:
+        """Seconds since the last request that Vklass accepted."""
+        return time.monotonic() - self._last_activity
 
     async def ensure_login(self) -> None:
         """Log in only if no session is known to be active. Expired sessions are renewed on demand."""
@@ -227,6 +243,7 @@ class VklassClient:
                 )
             self._authenticated = True
             self._last_login = time.monotonic()
+            self._last_activity = self._last_login
             return
         if response.status_code == 200:
             # 200 is also what a blocked request can look like, so the log says both possibilities
@@ -281,6 +298,10 @@ class VklassClient:
                     response.status_code,
                 )
                 raise VklassAuthError("The Vklass session cookie has expired")
+            if response.status_code in (302, 401, 403):
+                raise VklassSessionExpiredError(
+                    f"{url} returned HTTP {response.status_code}"
+                )
             raise VklassConnectionError(f"{url} returned HTTP {response.status_code}")
         _LOGGER.debug(
             "%s %s (HTTP %s, %d characters)",
@@ -289,6 +310,7 @@ class VklassClient:
             response.status_code,
             len(response.text),
         )
+        self._last_activity = time.monotonic()
         self._sync_cookie()
         return response
 
@@ -339,7 +361,7 @@ class VklassClient:
             key = str(student_id)
             if key in children:
                 continue
-            _LOGGER.info("A child was referenced on the welcome page without a card")
+            _LOGGER.debug("A child was referenced on the welcome page without a card")
             children[key] = {
                 "name": f"Student {student_id}",
                 "id": student_id,
@@ -594,16 +616,18 @@ class VklassClient:
         """Keep the session alive. Uses the scoreboard, which the Vklass start page polls too."""
         await self.get_scoreboard()
 
-    async def report_absence_today(self, student_id: int, now: datetime) -> str:
+    async def report_absence_today(
+        self, student_id: int, now: datetime
+    ) -> AbsenceReportResult:
         """Report an absence for one child from now until the end of the day.
 
-        Returns "reported" or "already_absent". Raises VklassConnectionError when the form
+        Returns an AbsenceReportResult. Raises VklassConnectionError when the form
         cannot be used or when Vklass does not show the new report afterwards, so the caller
         never assumes success.
         """
         page = (await self._request("GET", ABSENCE_URL)).text
         if _covers(parse_absences(page), student_id, now):
-            return "already_absent"
+            return AbsenceReportResult.ALREADY_ABSENT
 
         token = TOKEN_RE.search(page)
         if token is None:
@@ -641,7 +665,7 @@ class VklassClient:
         confirmed = parse_absences((await self._request("GET", ABSENCE_URL)).text)
         if not _covers(confirmed, student_id, now):
             raise VklassConnectionError("Vklass did not confirm the absence report")
-        return "reported"
+        return AbsenceReportResult.REPORTED
 
     async def get_absences(self) -> dict[int, list[dict[str, Any]]]:
         """Return current and upcoming absence reports per student id (read-only)."""
@@ -650,11 +674,20 @@ class VklassClient:
         _LOGGER.debug("Absences: %d students with reports", len(parsed))
         return parsed
 
-    async def get_scoreboard(self) -> dict[str, Any]:
+    async def check_session(self) -> bool:
+        """Ping the scoreboard without signing in again. True if the session is still alive."""
+        try:
+            await self.get_scoreboard(retry=False)
+        except (VklassAuthError, VklassSessionExpiredError):
+            return False
+        return True
+
+    async def get_scoreboard(self, *, retry: bool = True) -> dict[str, Any]:
         """Return unread counters, e.g. {"notifications": 0, "messages": 0}."""
         response = await self._request(
             "GET",
             SCOREBOARD_URL,
+            retry=retry,
             params={
                 "X-Requested-With": "XMLHttpRequest",
                 "_": str(int(datetime.now().timestamp() * 1000)),
