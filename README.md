@@ -49,10 +49,10 @@ The organisations in the drop-down list on the Vklass login page are listed in [
 
 ## Refresh schedule
 
-- **Full refresh:** at 07:00 and 17:00, and when Home Assistant starts.
+- **Full refresh:** at 07:00 and 17:00, and when Home Assistant starts. Grades and courses are fetched only at the first refresh of the day.
 - **Attendance and care times:** every 15 minutes on weekdays from 07:00 to 09:30 and from 15:00 to 17:00, so you
-  can see whether a child has arrived or been picked up.
-- **Keepalive:** every 10 minutes. It only keeps the session alive. The disabled entity "Keepalive interval" changes it, for testing how long a session lasts. See [examples/keepalive_test.yaml](examples/keepalive_test.yaml).
+  can see whether a child has arrived or been picked up. Skipped on days when no child has care.
+- **Messages and news:** every hour, also overnight with a cookie login (paused 22–06 with a password login). It also keeps the session alive. The disabled entity "Messages and news interval" changes the interval (15–240 minutes).
 - **Next lesson** is recalculated 10 minutes after each lesson starts, and just after it ends.
 - **Other clock-dependent values** such as today, the lunch switch at 15:00 and the week shown from Saturday are
   recalculated once an hour from stored data. Vklass is not called for this.

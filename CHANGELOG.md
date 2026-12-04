@@ -1,8 +1,17 @@
-## Unreleased
+## 0.4.5
 
-- New number entity "Keepalive interval" (disabled by default) on the Vklass device. It sets the minutes between keepalive pings and is kept over restarts. Disabling it goes back to 10 minutes.
-- Keepalive checks the session without signing in again and logs the idle time at debug: "Keepalive: session alive/expired after N min idle". An expired password session then signs in again. An expired cookie session starts re-authentication as before.
-- `examples/keepalive_test.yaml`: logger settings and an automation that raises the interval step by step from 10 minutes, to find how long a session lasts.
+- The 10-minute keepalive is replaced by an hourly light refresh of unread messages, notifications and news. Sensors for these now update every hour instead of only at the full refresh. It also keeps the session alive (a session has been seen to last over 8 hours idle). About 32 requests a day instead of about 96 (password login), 48 instead of 144 (cookie).
+- New number entity "Messages and news interval" (disabled by default) on the Vklass device: 15–240 minutes, kept over restarts. Disabling it goes back to 60 minutes.
+- Removed `info.md`. HACS shows README.md (`render_readme`).
+- Each child's data is a dataclass (`ChildData` in `models.py`) instead of a dict. Unknown fields raise an error instead of passing silently.
+- A Repairs issue appears when the care schedule has been unreadable for 2 days, and disappears when it can be read again.
+- The debug log no longer writes student ids when grades or courses are missing, or when a child's entities are removed.
+- Tests in a real Home Assistant (`tests_ha/`, pytest-homeassistant-custom-component): config flow, setup, entities, unload, diagnostics, saved school ids and daily grades. They run in CI as a separate job.
+- Fewer requests: grades and courses are fetched at the first refresh of the day and reused after that.
+- Fewer requests: discovered school ids are kept in the config entry, so they are not looked up at every start.
+- Fewer requests: the attendance and care refresh is skipped on days when no child has care (on leave, closed or not scheduled). It still runs when the care schedule is unknown.
+- Fixed: the care schedule could not be read when the page's embedded data used JavaScript escapes that JSON does not allow (for example `\x27` or `\&`). The same decoding is used for grades. If decoding still fails, the debug log names the escape at fault (never the content).
+- The debug log no longer writes student ids for the care status of each child.
 - The full refresh runs at 07:00 and 17:00 (local time) and at start-up, instead of every 8 hours.
 - Code review against the project rules:
   - `__init__.py` is thin. Timers and the options listener moved to `VklassCoordinator.async_start`.
