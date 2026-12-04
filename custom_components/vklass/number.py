@@ -1,4 +1,4 @@
-"""Number entities for Vklass. Only the keepalive interval, for finding out how long a session lasts."""
+"""Number entities for Vklass. Only the interval of the light refresh (messages, notifications, news)."""
 
 from __future__ import annotations
 
@@ -21,11 +21,11 @@ from .coordinator import VklassCoordinator
 KEEPALIVE_DESCRIPTION = NumberEntityDescription(
     key="keepalive_interval",
     translation_key="keepalive_interval",
-    icon="mdi:timer-sync-outline",
+    icon="mdi:email-sync-outline",
     entity_category=EntityCategory.CONFIG,
-    # Only for testing how long a Vklass session lasts. Off unless the user turns it on.
+    # The unique id keeps its old key so existing entities stay. Off unless the user turns it on.
     entity_registry_enabled_default=False,
-    native_min_value=1,
+    native_min_value=15,
     native_max_value=240,
     native_step=1,
     native_unit_of_measurement=UnitOfTime.MINUTES,
@@ -34,7 +34,7 @@ KEEPALIVE_DESCRIPTION = NumberEntityDescription(
 
 
 class VklassKeepaliveNumber(RestoreNumber):
-    """Minutes between keepalive pings. The value survives restarts."""
+    """Minutes between light refreshes. The value survives restarts."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False

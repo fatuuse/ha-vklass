@@ -349,7 +349,16 @@ class VklassOptionsFlow(OptionsFlow):
         runtime = getattr(self.config_entry, "runtime_data", None)
         if runtime is None or not runtime.data:
             return {}
-        return runtime.data.children
+        # The flow works on the same plain dicts as during setup
+        return {
+            key: {
+                "id": child.id,
+                "name": child.name,
+                "school_id": child.school_id,
+                "school_candidates": list(child.school_candidates),
+            }
+            for key, child in runtime.data.children.items()
+        }
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None

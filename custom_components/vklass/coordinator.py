@@ -30,7 +30,9 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .api import VklassAuthError, VklassConnectionError, client_for_data
 from .const import (
     CALENDAR_CATEGORIES,
+    CARE_ISSUE_AFTER,
     DATA_COOKIE,
+    DATA_SCHOOL_IDS,
     DOMAIN,
     FULL_REFRESH_HOURS,
     KEEPALIVE_INTERVAL,
@@ -42,8 +44,9 @@ from .const import (
     PRESENCE_INTERVAL,
     RECOMPUTE_INTERVAL,
 )
-from .models import AbsenceReportResult, VklassData
+from .models import AbsenceReportResult, ChildData, VklassData
 from .summaries import (
+    care_today,
     is_presence_window,
     next_calendar_event,
     next_lesson_boundary,
@@ -61,23 +64,24 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def _recompute(
-    children: dict[str, dict[str, Any]], now: datetime, options: Mapping[str, Any]
+    children: dict[str, ChildData], now: datetime, options: Mapping[str, Any]
 ) -> None:
     """Derive time-dependent values from stored raw data. Makes no network calls."""
     allowed = set(options.get(OPTION_CALENDAR_CATEGORIES, CALENDAR_CATEGORIES))
     hide_multiday = bool(options.get(OPTION_HIDE_MULTIDAY_ALLDAY, False))
     for child in children.values():
-        child["next_calendar_event"] = next_calendar_event(
-            child.get("calendar_events") or [], now, allowed, hide_multiday
+        child.next_calendar_event = next_calendar_event(
+            child.calendar_events or [], now, allowed, hide_multiday
         )
-        child.update(summarize_calendar(child.get("calendar_events") or [], now))
-        child.update(summarize_care(child.get("care_raw") or {}, now.date()))
-        child.update(summarize_menu(child.get("food") or {}, now))
-        reports = child.get("absence_reports")
+        child.apply(summarize_calendar(child.calendar_events or [], now))
+        child.apply(summarize_care(child.care_raw or {}, now.date()))
+        child.apply(summarize_menu(child.food or {}, now))
+        reports = child.absence_reports
         if reports is None:
-            child.update(summarize_absences(None, child["id"], now))
+            child.apply(summarize_absences(None, child.id, now))
         else:
-            child.update(summarize_absences({child["id"]: reports}, child["id"], now))
+            by_id = {child.id: reports} if child.id is not None else {}
+            child.apply(summarize_absences(by_id, child.id, now))
 
 
 class VklassCoordinator(DataUpdateCoordinator[VklassData]):
@@ -100,11 +104,18 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         )
         # Options as they were when this coordinator was built. Used to tell option changes from data changes.
         self.applied_options = dict(entry.options)
-        self._discovered: dict[int, list[int]] = {}
+        self._discovered: dict[int, list[int]] = {
+            int(k): list(v) for k, v in entry.data.get(DATA_SCHOOL_IDS, {}).items()
+        }
+        # Grades and courses change rarely: fetched once a day, reused by later refreshes
+        self._school_cache: dict[str, dict[str, Any]] = {}
+        self._school_cache_day: date | None = None
         self._boundary_unsub = None
         self._issue_id = f"session_expired_{entry.entry_id}"
         self._expired_logged = False
         self._failing_sources: set[str] = set()
+        self._care_issue_id = f"care_schedule_unreadable_{entry.entry_id}"
+        self._care_failing_since: datetime | None = None
         self._keepalive_interval = KEEPALIVE_INTERVAL
         self._keepalive_unsub: CALLBACK_TYPE | None = None
 
@@ -203,6 +214,32 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         )
 
     @callback
+    def _care_failed(self, now: datetime) -> None:
+        """Show a Repairs issue once the care schedule has been unreadable for CARE_ISSUE_AFTER."""
+        if self._care_failing_since is None:
+            self._care_failing_since = now
+        if now - self._care_failing_since < CARE_ISSUE_AFTER:
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            self._care_issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="care_schedule_unreadable",
+            translation_placeholders={
+                "days": str(CARE_ISSUE_AFTER.days),
+            },
+        )
+
+    @callback
+    def _care_ok(self) -> None:
+        if self._care_failing_since is None:
+            return
+        self._care_failing_since = None
+        ir.async_delete_issue(self.hass, DOMAIN, self._care_issue_id)
+
+    @callback
     def _session_expired(self) -> None:
         """Show a Repairs issue and start re-authentication. Safe to call more than once."""
         if not self._expired_logged:
@@ -221,7 +258,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         ir.async_delete_issue(self.hass, DOMAIN, self._issue_id)
 
     def _keepalive_paused(self) -> bool:
-        """Password logins sign in again on demand, so keepalive can rest at night. Cookie logins never pause."""
+        """Password logins sign in again on demand, so the light refresh rests at night. Cookie logins never pause."""
         if DATA_COOKIE in self.config_entry.data:
             return False
         hour = datetime.now().hour
@@ -231,12 +268,12 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
 
     @callback
     def async_set_keepalive_interval(self, interval: timedelta) -> None:
-        """Use another keepalive interval from now on. Used by the keepalive number entity."""
+        """Use another light refresh interval from now on. Used by the number entity."""
         if interval == self._keepalive_interval:
             return
         self._keepalive_interval = interval
         _LOGGER.debug(
-            "Keepalive interval set to %d min", interval.total_seconds() // 60
+            "Light refresh interval set to %d min", interval.total_seconds() // 60
         )
         self._start_keepalive()
 
@@ -257,29 +294,24 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         await self.async_refresh()
 
     async def async_keepalive(self, _now: datetime | None = None) -> None:
-        """Ping Vklass so the session does not expire from inactivity."""
-        if self._keepalive_paused():
-            return
-        idle_min = self.client.idle_seconds() / 60
-        try:
-            alive = await self.client.check_session()
-        except VklassConnectionError as err:
-            _LOGGER.debug("Vklass keepalive failed: %s", err)
-            return
-        if alive:
-            # These two lines are what the keepalive test reads, see examples/keepalive_test.yaml
-            _LOGGER.debug("Keepalive: session alive after %.0f min idle", idle_min)
-            return
-        _LOGGER.debug("Keepalive: session expired after %.0f min idle", idle_min)
-        if DATA_COOKIE in self.config_entry.data:
-            self._session_expired()
+        """Light refresh: unread counters and news. Also keeps the session alive."""
+        if self._keepalive_paused() or self.data is None:
             return
         try:
-            await self.client.relogin()
+            scoreboard = await self.client.get_scoreboard()
+            news = await self.client.get_news()
         except VklassAuthError:
             self._session_expired()
+            return
         except VklassConnectionError as err:
-            _LOGGER.debug("Vklass keepalive sign-in failed: %s", err)
+            _LOGGER.debug("Vklass light refresh failed: %s", err)
+            return
+        self._session_ok()
+        self.data.scoreboard = scoreboard
+        self.data.news = news
+        self.data.news_summary = summarize_news(news)
+        _LOGGER.debug("Light refresh: scoreboard and %d news articles", len(news))
+        self.async_set_updated_data(self.data)
 
     async def async_report_absence_today(self, student_id: int) -> AbsenceReportResult:
         """Report an absence for today for one child."""
@@ -293,7 +325,11 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
 
     async def async_presence_refresh(self, _now: datetime | None = None) -> None:
         """During school start, refresh attendance and care times, and nothing else."""
-        if not is_presence_window(datetime.now()) or self.data is None:
+        now = datetime.now()
+        if not is_presence_window(now) or self.data is None:
+            return
+        if care_today(self.data.children, now.date()) is False:
+            _LOGGER.debug("Presence refresh skipped: no child has care today")
             return
         try:
             await self._async_fetch_presence()
@@ -321,7 +357,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
             self._boundary_unsub()
             self._boundary_unsub = None
 
-    def _schedule_next_boundary(self, children: dict[str, dict[str, Any]]) -> None:
+    def _schedule_next_boundary(self, children: dict[str, ChildData]) -> None:
         """Wake up right after the next lesson starts or ends, so the next lesson sensor changes on time."""
         self.cancel_boundary()
         now = datetime.now()
@@ -364,37 +400,43 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         """Full refresh."""
         _t0 = time.monotonic()
         await self.client.ensure_login()
-        children = await self.client.get_children()
+        children = {
+            key: ChildData.from_api(raw)
+            for key, raw in (await self.client.get_children()).items()
+        }
         overrides: dict[str, int] = self.config_entry.options.get(OPTION_SCHOOL_IDS, {})
 
         # School ids: discovered automatically, kept if found, and overridable in the options flow.
         for child in children.values():
-            if child["id"] is None:
-                child["school_candidates"] = []
+            if child.id is None:
+                child.school_candidates = []
                 continue
-            if child["id"] not in self._discovered:
-                found = await self.client.discover_school_ids(child["id"])
+            if child.id not in self._discovered:
+                found = await self.client.discover_school_ids(child.id)
                 if found:
-                    self._discovered[child["id"]] = found
-            candidates = set(self._discovered.get(child["id"], []))
-            if child["school_id"] is not None:
-                candidates.add(child["school_id"])
-            child["school_candidates"] = sorted(candidates)
+                    self._discovered[child.id] = found
+                    self._save_discovered()
+            candidates = set(self._discovered.get(child.id, []))
+            if child.school_id is not None:
+                candidates.add(child.school_id)
+            child.school_candidates = sorted(candidates)
 
-            key = str(child["id"])
+            key = str(child.id)
             if key in overrides:
-                child["school_id"] = int(overrides[key])
-            elif child["school_id"] is None and candidates:
-                preferred = self._discovered.get(child["id"]) or []
-                child["school_id"] = preferred[0] if preferred else min(candidates)
+                child.school_id = int(overrides[key])
+            elif child.school_id is None and candidates:
+                preferred = self._discovered.get(child.id) or []
+                child.school_id = preferred[0] if preferred else min(candidates)
 
         # A broken care page should not take calendar and news down with it.
         care_error: str | None = None
         try:
             care = await self.client.get_care_schedule()
             self._failing_sources.discard("care")
+            self._care_ok()
         except VklassConnectionError as err:
             self._log_source_failure("care", "care schedule", err)
+            self._care_failed(datetime.now())
             care = {}
             care_error = str(err)
         await self._async_ensure_shown_week(care)
@@ -409,29 +451,28 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
             absences = None
 
         now = datetime.now()
-        for child in children.values():
+        for key, child in children.items():
             events: list[dict[str, Any]] = []
-            if child["id"] is not None:
-                events = await self.client.get_calendar(child["id"])
-            child["calendar_events"] = events
-            child["care_raw"] = care.get(child["id"], {})
-            child["absence_reports"] = (
-                None if absences is None else absences.get(child["id"], [])
-            )
-
-            if care_error is not None:
-                _LOGGER.debug(
-                    "Care status for student %s: error: %s", child["id"], care_error
-                )
-            elif child["id"] not in care:
-                _LOGGER.debug(
-                    "Care status for student %s: no care schedule found", child["id"]
-                )
+            if child.id is not None:
+                events = await self.client.get_calendar(child.id)
+            child.calendar_events = events
+            child.care_raw = care.get(child.id, {}) if child.id is not None else {}
+            if absences is None:
+                child.absence_reports = None
             else:
-                _LOGGER.debug("Care status for student %s: ok", child["id"])
+                child.absence_reports = (
+                    absences.get(child.id, []) if child.id is not None else []
+                )
 
-            if child["id"] is not None and child["school_id"] is not None:
-                child.update(await self._async_fetch_school_data(child))
+            if care_error is None and child.id not in care:
+                _LOGGER.debug("Care status: a child has no care schedule")
+
+            if child.id is not None and child.school_id is not None:
+                child.apply(
+                    await self._async_school_data(
+                        key, child.id, child.school_id, now.date()
+                    )
+                )
 
         _recompute(children, now, self.config_entry.options)
 
@@ -465,17 +506,16 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         await self.client.ensure_login()
         fresh = await self.client.get_children()
         care = await self.client.get_care_schedule()
+        self._care_ok()
         await self._async_ensure_shown_week(care)
         now = datetime.now()
         for key, child in self.data.children.items():
             new = fresh.get(key)
             if new is not None:
-                child["caretime"] = new["caretime"]
-                child["check"] = new["check"]
-                child["food"] = new["food"]
-            child["care_raw"] = (
-                care.get(child["id"], {}) if child["id"] is not None else {}
-            )
+                child.caretime = new["caretime"]
+                child.check = new["check"]
+                child.food = new["food"]
+            child.care_raw = care.get(child.id, {}) if child.id is not None else {}
         _recompute(self.data.children, now, self.config_entry.options)
 
     async def _async_ensure_shown_week(self, care: dict[int, dict[str, Any]]) -> None:
@@ -498,25 +538,48 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
             ].update(schedule)
         _LOGGER.debug("Care schedule for the shown week loaded from the week view")
 
-    async def _async_fetch_school_data(self, child: dict[str, Any]) -> dict[str, Any]:
+    async def _async_school_data(
+        self, key: str, student_id: int, school_id: int, today: date
+    ) -> dict[str, Any]:
+        """Grades and courses, fetched at the first refresh of the day and reused after that."""
+        if self._school_cache_day != today:
+            self._school_cache = {}
+            self._school_cache_day = today
+        cached = self._school_cache.get(key)
+        if cached is not None and cached["school_id"] == school_id:
+            return cached["data"]
+        data = await self._async_fetch_school_data(student_id, school_id)
+        self._school_cache[key] = {"school_id": school_id, "data": data}
+        return data
+
+    @callback
+    def _save_discovered(self) -> None:
+        """Keep discovered school ids in the entry data. Data changes do not reload the entry."""
+        stored = {str(k): v for k, v in self._discovered.items()}
+        if self.config_entry.data.get(DATA_SCHOOL_IDS) == stored:
+            return
+        self.hass.config_entries.async_update_entry(
+            self.config_entry,
+            data={**self.config_entry.data, DATA_SCHOOL_IDS: stored},
+        )
+
+    async def _async_fetch_school_data(
+        self, student_id: int, school_id: int
+    ) -> dict[str, Any]:
         """Grades (grades 7-9 style) and courses (judgements). Either may be missing for a school."""
         data: dict[str, Any] = {}
         try:
             data.update(
-                summarize_grades(
-                    await self.client.get_grades(child["id"], child["school_id"])
-                )
+                summarize_grades(await self.client.get_grades(student_id, school_id))
             )
         except VklassConnectionError as err:
-            _LOGGER.debug("No grades for student %s: %s", child["id"], err)
+            _LOGGER.debug("No grades for a child: %s", err)
             data.update(summarize_grades({}))
         try:
             data.update(
-                summarize_courses(
-                    await self.client.get_courses(child["id"], child["school_id"])
-                )
+                summarize_courses(await self.client.get_courses(student_id, school_id))
             )
         except VklassConnectionError as err:
-            _LOGGER.debug("No courses for student %s: %s", child["id"], err)
+            _LOGGER.debug("No courses for a child: %s", err)
             data.update(summarize_courses({}))
         return data

@@ -19,7 +19,7 @@ from .const import (
     PRESENCE_START,
     SESSION_SEPARATOR,
 )
-from .models import NewsSummary
+from .models import ChildData, NewsSummary
 
 
 def _span(event: dict[str, Any]) -> tuple[datetime, datetime]:
@@ -264,19 +264,17 @@ def is_multiday_all_day(event: dict[str, Any]) -> bool:
     return end - start > timedelta(days=1)
 
 
-def _has_care(child: dict[str, Any]) -> bool:
-    return bool(
-        child.get("care_schedule") or child.get("caretime") or child.get("check")
-    )
+def _has_care(child: ChildData) -> bool:
+    return bool(child.care_schedule or child.caretime or child.check)
 
 
 # Entities that only make sense for some children. Everything else is enabled.
-def _has_grades(child: dict[str, Any]) -> bool:
-    return child.get("grade_term") is not None or child.get("merit_value") is not None
+def _has_grades(child: ChildData) -> bool:
+    return child.grade_term is not None or child.merit_value is not None
 
 
-def _has_courses(child: dict[str, Any]) -> bool:
-    return bool(child.get("courses")) or child.get("courses_active") is not None
+def _has_courses(child: ChildData) -> bool:
+    return bool(child.courses) or child.courses_active is not None
 
 
 ENTITY_RELEVANCE = {
@@ -291,7 +289,7 @@ ENTITY_RELEVANCE = {
 }
 
 
-def entity_enabled_by_default(child: dict[str, Any], key: str) -> bool:
+def entity_enabled_by_default(child: ChildData, key: str) -> bool:
     """Whether an entity is enabled when it is first registered.
 
     Only applies to new entities. Users can enable any entity later in Home Assistant.
@@ -367,7 +365,7 @@ def is_presence_window(now: datetime) -> bool:
 
 
 def next_lesson_boundary(
-    children: dict[str, dict[str, Any]], now: datetime
+    children: dict[str, ChildData], now: datetime
 ) -> datetime | None:
     """The next moment to recalculate: 10 minutes after a lesson starts, or just after it ends.
 
@@ -375,7 +373,7 @@ def next_lesson_boundary(
     """
     moments = []
     for child in children.values():
-        for event in child.get("calendar_events") or []:
+        for event in child.calendar_events or []:
             if event.get("category") not in LESSON_CATEGORIES or event.get("cancelled"):
                 continue
             start, end = _span(event)
@@ -439,3 +437,23 @@ def next_calendar_event(
         if end >= now and (best is None or raw["start"] < best["start"]):
             best = raw
     return best
+
+
+def care_today(children: dict[str, ChildData], today: date) -> bool | None:
+    """Whether any child has care today. None when no care schedule is known at all."""
+    known = False
+    for child in children.values():
+        schedule = (child.care_raw or {}).get("schedule") or {}
+        if not schedule:
+            continue
+        known = True
+        entry = schedule.get(today.isoformat())
+        if (
+            entry
+            and entry["start"]
+            and entry["end"]
+            and not entry["on_leave"]
+            and not entry["closed"]
+        ):
+            return True
+    return False if known else None

@@ -6,6 +6,7 @@ so the file can be attached to an issue without exposing family information.
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
@@ -27,9 +28,11 @@ async def async_get_config_entry_diagnostics(
         "school_ids_configured": len(entry.options.get("school_ids", {})),
         "children": [
             {
-                "has_school_id": child.get("school_id") is not None,
+                "has_school_id": child.school_id is not None,
                 "fields_with_data": sorted(
-                    k for k, v in child.items() if v not in (None, [], {})
+                    k
+                    for k, v in asdict(child).items()
+                    if v not in (None, [], {}, False, "")
                 ),
             }
             for child in data.children.values()

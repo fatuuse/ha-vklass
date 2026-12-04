@@ -152,7 +152,7 @@
     },
     "number": {
       "keepalive_interval": {
-        "name": "Keepalive interval"
+        "name": "Messages and news interval"
       }
     }
   },
@@ -183,6 +183,10 @@
     "session_expired": {
       "title": "Vklass login has expired",
       "description": "Home Assistant can no longer sign in to Vklass. Open the Vklass integration and re-authenticate it. The issue disappears when the next refresh works."
+    },
+    "care_schedule_unreadable": {
+      "title": "Vklass care schedule cannot be read",
+      "description": "For {days} days, the Vklass integration has not been able to read the care schedule. Vklass has probably changed its page. Care times and the care week sensors are not updated. Update the integration when a new version is available, or report the problem with a debug log. The issue disappears when the care schedule can be read again."
     }
   },
   "services": {

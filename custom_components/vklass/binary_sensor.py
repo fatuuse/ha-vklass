@@ -17,12 +17,13 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import VklassConfigEntry
 from .coordinator import VklassCoordinator
 from .entity import VklassChildEntity, async_track_child_removal
+from .models import ChildData
 
 
 @dataclass(frozen=True, kw_only=True)
 class VklassChildBinarySensorDescription(BinarySensorEntityDescription):
-    value_fn: Callable[[dict[str, Any]], bool | None]
-    attrs_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    value_fn: Callable[[ChildData], bool | None]
+    attrs_fn: Callable[[ChildData], dict[str, Any]] | None = None
 
 
 CHILD_BINARY_SENSORS: tuple[VklassChildBinarySensorDescription, ...] = (
@@ -30,28 +31,28 @@ CHILD_BINARY_SENSORS: tuple[VklassChildBinarySensorDescription, ...] = (
         key="idrott_today",
         translation_key="idrott_today",
         icon="mdi:run",
-        value_fn=lambda c: bool(c.get("idrott_today")),
+        value_fn=lambda c: bool(c.idrott_today),
     ),
     VklassChildBinarySensorDescription(
         key="idrott_tomorrow",
         translation_key="idrott_tomorrow",
         icon="mdi:run",
-        value_fn=lambda c: bool(c.get("idrott_tomorrow")),
+        value_fn=lambda c: bool(c.idrott_tomorrow),
     ),
     VklassChildBinarySensorDescription(
         key="holiday_confirmation",
         translation_key="holiday_confirmation",
         icon="mdi:calendar-alert",
         device_class=BinarySensorDeviceClass.PROBLEM,
-        value_fn=lambda c: bool(c.get("pending_holidays")),
-        attrs_fn=lambda c: {"holidays": c.get("pending_holidays") or []},
+        value_fn=lambda c: bool(c.pending_holidays),
+        attrs_fn=lambda c: {"holidays": c.pending_holidays or []},
     ),
     VklassChildBinarySensorDescription(
         key="absent_now",
         translation_key="absent_now",
         icon="mdi:account-off",
         device_class=BinarySensorDeviceClass.PRESENCE,
-        value_fn=lambda c: c.get("absent_now"),
+        value_fn=lambda c: c.absent_now,
     ),
 )
 
