@@ -49,10 +49,10 @@ Organisationerna i rullistan på Vklass inloggningssida finns listade i [ORGANIS
 
 ## Uppdateringsschema
 
-- **Full uppdatering:** kl. 07:00 och 17:00, samt när Home Assistant startar.
+- **Full uppdatering:** kl. 07:00 och 17:00, samt när Home Assistant startar. Betyg och kurser hämtas bara vid dagens första uppdatering.
 - **Närvaro och omsorgstider:** var 15:e minut på vardagar kl. 07:00–09:30 och kl. 15:00–17:00, så att du
-  kan se om ett barn har kommit eller blivit hämtat.
-- **Keepalive:** var 10:e minut. Den håller bara sessionen vid liv. Den inaktiverade entiteten "Keepalive-intervall" ändrar tiden, för att testa hur länge en session håller. Se [examples/keepalive_test.yaml](examples/keepalive_test.yaml).
+  kan se om ett barn har kommit eller blivit hämtat. Hoppas över dagar då inget barn har omsorg.
+- **Meddelanden och nyheter:** varje timme, även nattetid vid cookie-inloggning (pausar 22–06 vid lösenordsinloggning). Håller också sessionen vid liv. Den inaktiverade entiteten "Intervall meddelanden och nyheter" ändrar intervallet (15–240 minuter).
 - **Nästa lektion** räknas om 10 minuter efter att varje lektion har börjat och strax efter att den har slutat.
 - **Andra klockberoende värden**, som idag, lunchbytet kl. 15:00 och veckan som visas från lördag, räknas om
   en gång i timmen från sparad data. Vklass anropas inte för detta.

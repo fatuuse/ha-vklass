@@ -98,7 +98,7 @@ def install() -> None:
     issues: list[tuple[str, str]] = []
     ir = _module(
         "homeassistant.helpers.issue_registry",
-        IssueSeverity=types.SimpleNamespace(ERROR="error"),
+        IssueSeverity=types.SimpleNamespace(ERROR="error", WARNING="warning"),
         async_create_issue=lambda hass, domain, issue_id, **kw: issues.append(
             ("create", issue_id)
         ),

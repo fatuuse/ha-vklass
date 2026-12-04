@@ -141,7 +141,6 @@ class VklassClient:
         self._lock = asyncio.Lock()
         self._authenticated = False
         self._last_login = 0.0
-        self._last_activity = time.monotonic()
         if cookie is not None:
             morsel: SimpleCookie = SimpleCookie()
             morsel[COOKIE_NAME] = cookie
@@ -153,16 +152,6 @@ class VklassClient:
     async def login(self) -> None:
         async with self._lock:
             await self._login()
-
-    async def relogin(self) -> None:
-        """Sign in again now, also when the session is believed to be active."""
-        async with self._lock:
-            self._authenticated = False
-            await self._login()
-
-    def idle_seconds(self) -> float:
-        """Seconds since the last request that Vklass accepted."""
-        return time.monotonic() - self._last_activity
 
     async def ensure_login(self) -> None:
         """Log in only if no session is known to be active. Expired sessions are renewed on demand."""
@@ -243,7 +232,6 @@ class VklassClient:
                 )
             self._authenticated = True
             self._last_login = time.monotonic()
-            self._last_activity = self._last_login
             return
         if response.status_code == 200:
             # 200 is also what a blocked request can look like, so the log says both possibilities
@@ -310,7 +298,6 @@ class VklassClient:
             response.status_code,
             len(response.text),
         )
-        self._last_activity = time.monotonic()
         self._sync_cookie()
         return response
 
@@ -674,14 +661,6 @@ class VklassClient:
         _LOGGER.debug("Absences: %d students with reports", len(parsed))
         return parsed
 
-    async def check_session(self) -> bool:
-        """Ping the scoreboard without signing in again. True if the session is still alive."""
-        try:
-            await self.get_scoreboard(retry=False)
-        except (VklassAuthError, VklassSessionExpiredError):
-            return False
-        return True
-
     async def get_scoreboard(self, *, retry: bool = True) -> dict[str, Any]:
         """Return unread counters, e.g. {"notifications": 0, "messages": 0}."""
         response = await self._request(
@@ -714,33 +693,89 @@ CARE_JSON_RE = re.compile(
 )
 
 
+_JS_ESCAPE_RE = re.compile(r"\\(u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|.)", re.DOTALL)
+_JS_SIMPLE_ESCAPES: Final = {
+    "n": "\n",
+    "t": "\t",
+    "r": "\r",
+    "b": "\b",
+    "f": "\f",
+    "v": "\v",
+    "0": "\0",
+}
+
+
+def _fix_invalid_json_escapes(raw: str) -> str:
+    """Keep escapes JSON allows. Turn \\xHH into \\u00HH and drop the backslash from others (\\', \\&)."""
+
+    def repl(match: re.Match[str]) -> str:
+        seq = match.group(1)
+        if seq[0] == "x" and len(seq) > 1:
+            return f"\\u00{seq[1:]}"
+        if seq[0] in '"\\/bfnrt' or (seq[0] == "u" and len(seq) > 1):
+            return match.group(0)
+        if seq in "\r\n":
+            return ""  # line continuation
+        return seq
+
+    return _JS_ESCAPE_RE.sub(repl, raw)
+
+
+def _unescape_js_string(raw: str) -> str:
+    """Decode a JavaScript single-quoted string literal's escapes."""
+
+    def repl(match: re.Match[str]) -> str:
+        seq = match.group(1)
+        if seq[0] in "ux" and len(seq) > 1:
+            return chr(int(seq[1:], 16))
+        return _JS_SIMPLE_ESCAPES.get(seq, seq)
+
+    return _JS_ESCAPE_RE.sub(repl, raw)
+
+
+def _decode_embedded_json(raw: str) -> Any:
+    """JSON embedded in a JavaScript string. Tries increasingly forgiving decodings.
+
+    Raises ValueError from the last attempt if none works.
+    """
+    last_err: ValueError | None = None
+    for candidate in (
+        raw,
+        raw.replace("\\'", "'"),
+        _fix_invalid_json_escapes(raw),
+        _unescape_js_string(raw),
+    ):
+        try:
+            return json.loads(candidate)
+        except ValueError as err:
+            last_err = err
+    assert last_err is not None
+    raise last_err
+
+
 def parse_care_schedule(page: str) -> dict[int, dict[str, Any]]:
     """Parse the embedded view model of the care schedule overview page."""
     match = CARE_JSON_RE.search(page)
     if match is None:
         raise VklassConnectionError("Care schedule data not found on overview page")
     raw = match.group(1)
-    model = None
-    last_err: Exception | None = None
-    # Three increasingly forgiving decode strategies.
-    for candidate in [
-        raw,
-        raw.replace("\\'", "'"),
-        raw.replace("\\'", "'").replace("\\n", "\n"),
-    ]:
-        try:
-            model = json.loads(candidate)
-            break
-        except ValueError as err:
-            last_err = err
-    if model is None:
-        # Log only byte length and error type - never raw content (CWE-532).
-        _LOGGER.debug(
-            "Care schedule JSON decode failed (%d bytes): %s",
-            len(raw),
-            last_err,
+    try:
+        model = _decode_embedded_json(raw)
+    except ValueError as err:
+        # Log only the length, the error and the escape at fault, never the content (CWE-532).
+        pos = getattr(err, "pos", None)
+        near = (
+            raw[pos : pos + 2]
+            if isinstance(pos, int) and raw[pos : pos + 1] == "\\"
+            else ""
         )
-        raise VklassConnectionError("Could not decode care schedule data")
+        _LOGGER.debug(
+            "Care schedule JSON decode failed (%d bytes): %s %s",
+            len(raw),
+            err,
+            f"(escape {near!r})" if near else "",
+        )
+        raise VklassConnectionError("Could not decode care schedule data") from err
     _LOGGER.debug(
         "Care schedule model keys: %s",
         sorted(k for k in model if not isinstance(model[k], (list, dict)) or model[k]),
@@ -807,7 +842,7 @@ def parse_grades(page: str) -> dict[str, Any]:
     if match is None:
         raise VklassConnectionError("Grades data not found")
     try:
-        model = json.loads(match.group(1).replace("\\'", "'"))
+        model = _decode_embedded_json(match.group(1))
     except ValueError as err:
         raise VklassConnectionError("Could not decode grades data") from err
 

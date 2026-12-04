@@ -31,7 +31,7 @@ class VklassReportAbsenceButton(VklassChildEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         try:
-            result = await self.coordinator.async_report_absence_today(self.child["id"])
+            result = await self.coordinator.async_report_absence_today(self.child.id)
         except VklassAuthError as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="login_rejected"
@@ -77,7 +77,7 @@ async def async_setup_entry(
             VklassUpdateButton(coordinator, entry, key),
         ]
         for key, child in coordinator.data.children.items()
-        if child["id"] is not None
+        if child.id is not None
     }
     async_add_entities(e for elist in entities_by_child.values() for e in elist)
     async_track_child_removal(coordinator, entry, entities_by_child)

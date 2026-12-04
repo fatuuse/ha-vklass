@@ -1,0 +1,117 @@
+"""Fixtures for tests that run in a real Home Assistant (pytest-homeassistant-custom-component).
+
+Vklass is never called: the API client is replaced by FakeVklassClient. Invented data only.
+"""
+
+from __future__ import annotations
+
+import sys
+from collections.abc import Generator
+from datetime import date
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+
+# The repository root, so Home Assistant finds custom_components/vklass
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+pytest_plugins = "pytest_homeassistant_custom_component"
+
+STUDENT_A = 900001
+STUDENT_B = 900002
+SCHOOL = 9001
+
+
+@pytest.fixture(autouse=True)
+def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
+    """Let Home Assistant load integrations from custom_components."""
+
+
+def _child(student_id: int, name: str) -> dict[str, Any]:
+    return {
+        "name": name,
+        "id": student_id,
+        "school_id": SCHOOL,
+        "caretime": "07:30-16:00",
+        "check": None,
+        "food": {"Idag": ["Testsoppa"]},
+    }
+
+
+class FakeVklassClient:
+    """Stands in for VklassClient. Counts calls so tests can check how often Vklass is asked."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self.calls: list[str] = []
+
+    async def ensure_login(self) -> None:
+        self.calls.append("login")
+
+    async def login(self) -> None:
+        self.calls.append("login")
+
+    async def get_children(self) -> dict[str, dict[str, Any]]:
+        self.calls.append("children")
+        return {
+            str(STUDENT_A): _child(STUDENT_A, "Test Child A"),
+            str(STUDENT_B): _child(STUDENT_B, "Test Child B"),
+        }
+
+    async def discover_school_ids(self, student_id: int) -> list[int]:
+        self.calls.append("discover")
+        return [SCHOOL]
+
+    async def get_care_schedule(self) -> dict[int, dict[str, Any]]:
+        self.calls.append("care")
+        today = date.today().isoformat()
+        day = {
+            "start": "07:30",
+            "end": "16:00",
+            "on_leave": False,
+            "closed": False,
+            "message": None,
+        }
+        return {
+            STUDENT_A: {"holidays": [], "schedule": {today: day}},
+            STUDENT_B: {"holidays": [], "schedule": {}},
+        }
+
+    async def get_care_days(self, monday: date) -> dict[int, dict[str, Any]]:
+        self.calls.append("care_days")
+        return {}
+
+    async def get_absences(self) -> dict[int, list[dict[str, Any]]]:
+        self.calls.append("absences")
+        return {}
+
+    async def get_calendar(self, student_id: int, *args: Any) -> list[dict[str, Any]]:
+        self.calls.append("calendar")
+        return []
+
+    async def get_grades(self, student_id: int, school_id: int) -> dict[str, Any]:
+        self.calls.append("grades")
+        return {"terms": [], "subjects": {}, "merit": {}}
+
+    async def get_courses(self, student_id: int, school_id: int) -> dict[str, Any]:
+        self.calls.append("courses")
+        return {"courses": []}
+
+    async def get_scoreboard(self, *, retry: bool = True) -> dict[str, Any]:
+        self.calls.append("scoreboard")
+        return {"messages": 2, "notifications": 0}
+
+    async def get_news(self) -> list[dict[str, Any]]:
+        self.calls.append("news")
+        return []
+
+
+@pytest.fixture
+def fake_client() -> Generator[FakeVklassClient]:
+    client = FakeVklassClient()
+    with patch(
+        "custom_components.vklass.coordinator.client_for_data",
+        return_value=client,
+    ):
+        yield client

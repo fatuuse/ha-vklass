@@ -45,7 +45,7 @@ async def _handle_set_care_day(hass: HomeAssistant, call: ServiceCall) -> None:
             continue
         coordinator = loaded.runtime_data
         children = coordinator.data.children
-        if any(child.get("id") == student_id for child in children.values()):
+        if any(child.id == student_id for child in children.values()):
             break
     else:
         raise HomeAssistantError(

@@ -6,7 +6,6 @@ Children are keyed internally by student id. The device and entity names come fr
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import callback
@@ -15,6 +14,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import VklassCoordinator
+from .models import ChildData
 from .summaries import entity_enabled_by_default
 
 _LOGGER = logging.getLogger(__name__)
@@ -35,11 +35,13 @@ class VklassChildEntity(CoordinatorEntity[VklassCoordinator]):
         super().__init__(coordinator)
         self._child_key = child_key
         child = coordinator.data.children[child_key]
+        # Shown while the child is missing from the data, until the entity is removed
+        self._last_child = child
 
         self._attr_unique_id = f"{entry.entry_id}_{child_key}_{key}"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, f"{entry.entry_id}_{child_key}")},
-            name=child["name"],
+            name=child.name,
             manufacturer="Vklass",
         )
         self._attr_entity_registry_enabled_default = entity_enabled_by_default(
@@ -51,8 +53,8 @@ class VklassChildEntity(CoordinatorEntity[VklassCoordinator]):
         await self.coordinator.async_request_refresh()
 
     @property
-    def child(self) -> dict[str, Any]:
-        return self.coordinator.data.children.get(self._child_key, {})
+    def child(self) -> ChildData:
+        return self.coordinator.data.children.get(self._child_key, self._last_child)
 
     @property
     def available(self) -> bool:
@@ -76,7 +78,9 @@ def async_track_child_removal(
         for key in list(entities_by_child.keys()):
             if key not in current:
                 for entity in entities_by_child.pop(key):
-                    _LOGGER.debug("Removing entity for disappeared child key %s", key)
+                    _LOGGER.debug(
+                        "Removing an entity for a child that is no longer on the account"
+                    )
                     await entity.async_remove()
 
     entry.async_on_unload(

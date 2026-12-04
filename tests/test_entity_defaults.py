@@ -14,20 +14,13 @@ _pkg.__path__ = [str(ROOT / "custom_components" / "vklass")]
 sys.modules[PKG] = _pkg
 
 summaries = importlib.import_module(f"{PKG}.summaries")
+models = importlib.import_module(f"{PKG}.models")
 enabled = summaries.entity_enabled_by_default
 
 
-def _school_only_child() -> dict:
+def _school_only_child():
     """A child with lessons and a school, but no care schedule and no grades."""
-    return {
-        "care_schedule": [],
-        "caretime": None,
-        "check": None,
-        "grades_history": {},
-        "courses": [],
-        "holidays": [],
-        "calendar_events": [],
-    }
+    return models.ChildData(id=111111, name="Test Child")
 
 
 def test_attendance_is_disabled_for_a_child_without_care():
@@ -38,7 +31,7 @@ def test_attendance_is_disabled_for_a_child_without_care():
 
 def test_attendance_is_enabled_for_a_child_with_care():
     child = _school_only_child()
-    child["check"] = "Utcheckad (16:12)"
+    child.check = "Utcheckad (16:12)"
     assert enabled(child, "attendance") is True
 
 
@@ -46,16 +39,16 @@ def test_grade_entities_are_enabled_only_when_the_child_has_grades():
     child = _school_only_child()
     for key in ["merit_value", "current_grades"]:
         assert enabled(child, key) is False, key
-    child["grade_term"] = "HT 25"
-    child["merit_value"] = 230.0
+    child.grade_term = "HT 25"
+    child.merit_value = 230.0
     for key in ["merit_value", "current_grades"]:
         assert enabled(child, key) is True, key
 
 
 def test_holiday_gym_and_course_entities_are_always_enabled():
     child = _school_only_child()
-    child["courses"] = [{"name": "Test course"}]
-    child["courses_active"] = 1
+    child.courses = [{"name": "Test course"}]
+    child.courses_active = 1
     for key in [
         "holiday_confirmation",
         "idrott_today",
@@ -94,23 +87,13 @@ if __name__ == "__main__":
 
 
 def test_grade_and_course_sensors_are_disabled_until_the_child_has_data():
-    from types import SimpleNamespace  # noqa: F401  (kept local to the test)
-
-    child = {
-        "grade_term": None,
-        "merit_value": None,
-        "courses": [],
-        "courses_active": None,
-    }
+    child = models.ChildData()
     assert enabled(child, "merit_value") is False
     assert enabled(child, "current_grades") is False
     assert enabled(child, "courses_active") is False
     assert enabled(child, "course_attendance") is False
-    child_with_grades = {
-        "grade_term": "HT 25",
-        "merit_value": 230.0,
-        "courses": [],
-        "courses_active": 0,
-    }
+    child_with_grades = models.ChildData(
+        grade_term="HT 25", merit_value=230.0, courses_active=0
+    )
     assert enabled(child_with_grades, "merit_value") is True
     assert enabled(child_with_grades, "current_grades") is True

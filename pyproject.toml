@@ -11,6 +11,10 @@ test = [
     "pytest-asyncio",
     "aiohttp",
 ]
+# Tests in a real Home Assistant. Pulls in Home Assistant itself, so it is a separate group.
+test-ha = [
+    "pytest-homeassistant-custom-component",
+]
 
 [tool.ruff]
 target-version = "py313"
@@ -20,6 +24,7 @@ target-version = "py313"
 # integration deliberately works with naive local datetimes (see summaries.py).
 "custom_components/vklass/*.py" = ["DTZ005", "DTZ007"]
 "tests/*.py" = ["DTZ001", "DTZ011"]
+"tests_ha/*.py" = ["DTZ001", "DTZ011"]
 
 [tool.mypy]
 python_version = "3.13"

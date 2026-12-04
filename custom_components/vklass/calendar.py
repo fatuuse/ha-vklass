@@ -73,7 +73,7 @@ class VklassChildCalendar(VklassChildEntity, CalendarEntity):
     @property
     def event(self) -> CalendarEvent | None:
         """The next event that has not ended yet, computed by the coordinator."""
-        raw = self.child.get("next_calendar_event")
+        raw = self.child.next_calendar_event
         return _to_calendar_event(raw) if raw else None
 
     async def async_get_events(
@@ -82,7 +82,7 @@ class VklassChildCalendar(VklassChildEntity, CalendarEntity):
         """Events for the range Home Assistant asks for, fetched from Vklass."""
         allowed = self._allowed()
         raw_events = await self.coordinator.async_get_calendar_events(
-            self.child["id"],
+            self.child.id,
             dt_util.as_local(start_date),
             dt_util.as_local(end_date),
         )
@@ -102,7 +102,7 @@ async def async_setup_entry(
     entities_by_child: dict[str, list] = {
         key: [VklassChildCalendar(coordinator, entry, key)]
         for key, child in coordinator.data.children.items()
-        if child["id"] is not None
+        if child.id is not None
     }
     async_add_entities(e for elist in entities_by_child.values() for e in elist)
     async_track_child_removal(coordinator, entry, entities_by_child)

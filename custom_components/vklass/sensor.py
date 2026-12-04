@@ -22,13 +22,13 @@ from . import VklassConfigEntry
 from .const import DOMAIN
 from .coordinator import VklassCoordinator
 from .entity import VklassChildEntity, async_track_child_removal
-from .models import VklassData
+from .models import ChildData, VklassData
 
 
 @dataclass(frozen=True, kw_only=True)
 class VklassChildSensorDescription(SensorEntityDescription):
-    value_fn: Callable[[dict[str, Any]], StateType]
-    attrs_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    value_fn: Callable[[ChildData], StateType]
+    attrs_fn: Callable[[ChildData], dict[str, Any]] | None = None
 
 
 CHILD_SENSORS: tuple[VklassChildSensorDescription, ...] = (
@@ -36,29 +36,29 @@ CHILD_SENSORS: tuple[VklassChildSensorDescription, ...] = (
         key="care_time",
         translation_key="care_time",
         icon="mdi:clock-outline",
-        value_fn=lambda c: c.get("caretime"),
-        attrs_fn=lambda c: {"week": c.get("care_week") or []},
+        value_fn=lambda c: c.caretime,
+        attrs_fn=lambda c: {"week": c.care_week or []},
     ),
     VklassChildSensorDescription(
         key="attendance",
         translation_key="attendance",
         icon="mdi:account-check",
-        value_fn=lambda c: c.get("check"),
+        value_fn=lambda c: c.check,
     ),
     VklassChildSensorDescription(
         key="next_lesson",
         translation_key="next_lesson",
         icon="mdi:calendar-clock",
-        value_fn=lambda c: (c.get("next_event") or {}).get("title"),
-        attrs_fn=lambda c: dict(c.get("next_event") or {}),
+        value_fn=lambda c: (c.next_event or {}).get("title"),
+        attrs_fn=lambda c: dict(c.next_event or {}),
     ),
     VklassChildSensorDescription(
         key="care_tomorrow",
         translation_key="care_tomorrow",
         icon="mdi:calendar-arrow-right",
-        value_fn=lambda c: (c.get("care_tomorrow") or {}).get("state"),
+        value_fn=lambda c: (c.care_tomorrow or {}).get("state"),
         attrs_fn=lambda c: {
-            k: v for k, v in (c.get("care_tomorrow") or {}).items() if k != "state"
+            k: v for k, v in (c.care_tomorrow or {}).items() if k != "state"
         },
     ),
     VklassChildSensorDescription(
@@ -66,17 +66,17 @@ CHILD_SENSORS: tuple[VklassChildSensorDescription, ...] = (
         translation_key="absences_upcoming",
         icon="mdi:calendar-remove",
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda c: c.get("absences_upcoming"),
-        attrs_fn=lambda c: {"absences": c.get("absences") or []},
+        value_fn=lambda c: c.absences_upcoming,
+        attrs_fn=lambda c: {"absences": c.absences or []},
     ),
     VklassChildSensorDescription(
         key="menu",
         translation_key="menu",
         icon="mdi:silverware-fork-knife",
-        value_fn=lambda c: c.get("menu_state"),
+        value_fn=lambda c: c.menu_state,
         attrs_fn=lambda c: {
-            "date": c.get("menu_date"),
-            "days": c.get("menu_days") or [],
+            "date": c.menu_date,
+            "days": c.menu_days or [],
         },
     ),
 )
@@ -87,10 +87,10 @@ GRADE_SENSORS: tuple[VklassChildSensorDescription, ...] = (
         key="merit_value",
         translation_key="merit_value",
         icon="mdi:school",
-        value_fn=lambda c: c.get("merit_value"),
+        value_fn=lambda c: c.merit_value,
         attrs_fn=lambda c: {
-            "term": c.get("merit_term"),
-            "history": c.get("merit_history") or {},
+            "term": c.merit_term,
+            "history": c.merit_history or {},
         },
     ),
     VklassChildSensorDescription(
@@ -98,12 +98,12 @@ GRADE_SENSORS: tuple[VklassChildSensorDescription, ...] = (
         translation_key="current_grades",
         icon="mdi:format-list-numbered",
         value_fn=lambda c: (
-            None if c.get("grade_term") is None else len(c.get("grades_current") or {})
+            None if c.grade_term is None else len(c.grades_current or {})
         ),
         attrs_fn=lambda c: {
-            "term": c.get("grade_term"),
-            "grades": c.get("grades_current") or {},
-            "history": c.get("grades_history") or {},
+            "term": c.grade_term,
+            "grades": c.grades_current or {},
+            "history": c.grades_history or {},
         },
     ),
 )
@@ -114,8 +114,8 @@ COURSE_SENSORS: tuple[VklassChildSensorDescription, ...] = (
         key="courses_active",
         translation_key="courses_active",
         icon="mdi:book-open-variant",
-        value_fn=lambda c: c.get("courses_active"),
-        attrs_fn=lambda c: {"courses": c.get("courses") or []},
+        value_fn=lambda c: c.courses_active,
+        attrs_fn=lambda c: {"courses": c.courses or []},
     ),
     VklassChildSensorDescription(
         key="course_attendance",
@@ -123,7 +123,7 @@ COURSE_SENSORS: tuple[VklassChildSensorDescription, ...] = (
         icon="mdi:account-clock",
         native_unit_of_measurement="%",
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda c: c.get("courses_attendance"),
+        value_fn=lambda c: c.courses_attendance,
     ),
 )
 

@@ -18,6 +18,10 @@ ABSENCE_URL: Final = f"{BASE_URL}/Absence/Notify/"
 # Full refresh. Vklass is called only this often, plus the presence refresh below.
 # Full refresh at these local hours (and once at start-up)
 FULL_REFRESH_HOURS: Final = (7, 17)
+# A Repairs issue is shown when the care schedule has been unreadable this long
+CARE_ISSUE_AFTER: Final = timedelta(days=2)
+# Discovered school ids, kept in the config entry data so they are not looked up at every start
+DATA_SCHOOL_IDS: Final = "discovered_school_ids"
 # Presence (attendance and care times) during school start, on weekdays only
 PRESENCE_INTERVAL: Final = timedelta(minutes=15)
 PRESENCE_START: Final = time(7, 0)
@@ -80,9 +84,10 @@ AUTH_COOKIE: Final = "cookie"
 COOKIE_NAME: Final = "se.vklass.authentication"
 COOKIE_DOMAIN: Final = ".vklass.se"
 
-# Keepalive: a request to the scoreboard every 10 minutes keeps the Vklass session alive.
-KEEPALIVE_INTERVAL: Final = timedelta(minutes=10)
-# Password logins skip keepalive between these hours (local time). Cookie logins always keep alive.
+# Light refresh: unread messages, notifications and news every hour.
+# It also keeps the session alive (a session has been seen to last over 8 hours idle).
+KEEPALIVE_INTERVAL: Final = timedelta(hours=1)
+# Password logins skip the light refresh between these hours (local time). Cookie logins never skip.
 KEEPALIVE_QUIET_START_HOUR: Final = 22
 KEEPALIVE_QUIET_END_HOUR: Final = 6
 
