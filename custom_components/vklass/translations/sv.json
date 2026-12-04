@@ -152,7 +152,7 @@
     },
     "number": {
       "keepalive_interval": {
-        "name": "Keepalive-intervall"
+        "name": "Intervall meddelanden och nyheter"
       }
     }
   },
@@ -183,6 +183,10 @@
     "session_expired": {
       "title": "Vklass-inloggningen har gått ut",
       "description": "Home Assistant kan inte längre logga in i Vklass. Öppna Vklass-integrationen och autentisera den igen. Ärendet försvinner när nästa uppdatering fungerar."
+    },
+    "care_schedule_unreadable": {
+      "title": "Vklass omsorgsschema kan inte läsas",
+      "description": "Vklass-integrationen har inte kunnat läsa omsorgsschemat på {days} dagar. Vklass har troligen ändrat sidan. Omsorgstider och omsorgsveckan uppdateras inte. Uppdatera integrationen när en ny version finns, eller rapportera felet med en debug-logg. Ärendet försvinner när omsorgsschemat går att läsa igen."
     }
   },
   "services": {
