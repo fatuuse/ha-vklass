@@ -47,6 +47,7 @@ async def test_diagnostics_redacts_credentials_and_omits_names_and_ids():
             "password": "test-pass",
             "cookie": "TEST-COOKIE",
             "auth_method": "password",
+            "discovered_school_ids": {"111111": [222222]},
         },
         options={"school_ids": {"111111": 222222}},
         runtime_data=SimpleNamespace(
@@ -76,6 +77,7 @@ async def test_diagnostics_redacts_credentials_and_omits_names_and_ids():
     ):
         assert secret not in text, secret
     assert result["school_ids_configured"] == 1
+    assert result["school_ids_discovered"] == 1
     assert result["children"] == [
         {
             "has_school_id": True,
