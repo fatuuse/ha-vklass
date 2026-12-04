@@ -98,7 +98,8 @@ def test_repairs_issue_and_service_texts_exist_in_every_language():
     base = INTEGRATION / "translations"
     for lang in LANGUAGES:
         data = json.loads((base / f"{lang}.json").read_text())
-        assert {"title", "description"} <= set(data["issues"]["session_expired"]), lang
+        for issue in ("session_expired", "care_schedule_unreadable"):
+            assert {"title", "description"} <= set(data["issues"][issue]), lang
         service = data["services"]["set_care_day"]
         assert service["name"] and service["description"], lang
         assert {

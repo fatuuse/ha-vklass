@@ -32,8 +32,8 @@ sys.modules[f"{PKG}.entity"] = types.SimpleNamespace(  # type: ignore[assignment
 api = importlib.import_module(f"{PKG}.api")
 diagnostics = importlib.import_module(f"{PKG}.diagnostics")
 services = importlib.import_module(f"{PKG}.services")
-button = importlib.import_module(f"{PKG}.button")
 models = importlib.import_module(f"{PKG}.models")
+button = importlib.import_module(f"{PKG}.button")
 coordinator_module = importlib.import_module(f"{PKG}.coordinator")
 HomeAssistantError = sys.modules["homeassistant.exceptions"].HomeAssistantError
 Unauthorized = sys.modules["homeassistant.exceptions"].Unauthorized
@@ -52,13 +52,12 @@ async def test_diagnostics_redacts_credentials_and_omits_names_and_ids():
         runtime_data=SimpleNamespace(
             data=SimpleNamespace(
                 children={
-                    "111111": {
-                        "name": "Test Child A",
-                        "id": 111111,
-                        "school_id": 222222,
-                        "lessons": [1],
-                        "empty": [],
-                    }
+                    "111111": models.ChildData(
+                        name="Test Child A",
+                        id=111111,
+                        school_id=222222,
+                        calendar_events=[{"title": "x"}],
+                    )
                 },
                 news=[1, 2],
                 scoreboard={"b": 1, "a": 2},
@@ -80,7 +79,7 @@ async def test_diagnostics_redacts_credentials_and_omits_names_and_ids():
     assert result["children"] == [
         {
             "has_school_id": True,
-            "fields_with_data": ["id", "lessons", "name", "school_id"],
+            "fields_with_data": ["calendar_events", "id", "name", "school_id"],
         }
     ]
     assert result["news_items"] == 2
@@ -105,7 +104,7 @@ def _coordinator(client: _Client):
         coordinator_module.VklassCoordinator
     )
     coordinator.client = client
-    coordinator.data = SimpleNamespace(children={"111111": {"id": 111111}})
+    coordinator.data = SimpleNamespace(children={"111111": models.ChildData(id=111111)})
     coordinator.refreshed = 0
 
     async def refresh() -> None:
@@ -212,7 +211,7 @@ def _absence_button(result=None, error: Exception | None = None):
     obj = button.VklassReportAbsenceButton.__new__(button.VklassReportAbsenceButton)
     obj.coordinator = _C()
     obj._child_key = "111111"
-    obj.child = {"id": 111111}
+    obj.child = models.ChildData(id=111111)
     return obj
 
 
@@ -361,56 +360,56 @@ async def test_async_start_registers_timers_and_listener_for_unload():
     assert len(unloads) == 6
 
 
-class _KeepaliveClient:
-    def __init__(self, alive: bool) -> None:
-        self.alive = alive
-        self.relogins = 0
+class _LightClient:
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
 
-    def idle_seconds(self) -> float:
-        return 47 * 60
+    async def get_scoreboard(self) -> dict[str, int]:
+        if self.error:
+            raise self.error
+        return {"messages": 3, "notifications": 1}
 
-    async def check_session(self) -> bool:
-        return self.alive
-
-    async def relogin(self) -> None:
-        self.relogins += 1
+    async def get_news(self) -> list[dict[str, str]]:
+        return [{"title": "Test news", "published": "2026-12-04", "intro": "x"}]
 
 
-def _keepalive_coordinator(alive: bool, cookie: bool):
+def _light_coordinator(error: Exception | None = None, cookie: bool = False):
     coordinator = _bare_coordinator()
-    coordinator.client = _KeepaliveClient(alive)
+    coordinator.client = _LightClient(error)
     coordinator.config_entry.data = {"cookie": "TEST-COOKIE"} if cookie else {}
     coordinator._keepalive_paused = lambda: False
-    return coordinator
+    coordinator.data = models.VklassData(
+        children={},
+        news=[],
+        news_summary=models.NewsSummary(count=0, articles=[], latest_text=""),
+        scoreboard={},
+    )
+    pushed: list[object] = []
+    coordinator.async_set_updated_data = pushed.append
+    coordinator._session_ok = lambda: None
+    return coordinator, pushed
 
 
-async def test_keepalive_logs_idle_minutes_when_alive():
-    coordinator = _keepalive_coordinator(alive=True, cookie=False)
-    capture = _LogCapture()
-    capture.setLevel(logging.DEBUG)
-    logger = logging.getLogger(coordinator_module.__name__)
-    logger.addHandler(capture)
-    logger.setLevel(logging.DEBUG)
-    try:
-        await coordinator.async_keepalive()
-    finally:
-        logger.removeHandler(capture)
-    assert "Keepalive: session alive after 47 min idle" in capture.messages
-    assert coordinator.client.relogins == 0
-
-
-async def test_expired_password_session_signs_in_again():
-    coordinator = _keepalive_coordinator(alive=False, cookie=False)
+async def test_light_refresh_updates_scoreboard_and_news():
+    coordinator, pushed = _light_coordinator()
     await coordinator.async_keepalive()
-    assert coordinator.client.relogins == 1
-    assert coordinator.reauth_started == 0
+    assert coordinator.data.scoreboard == {"messages": 3, "notifications": 1}
+    assert coordinator.data.news_summary.count == 1
+    assert pushed == [coordinator.data]
 
 
-async def test_expired_cookie_session_starts_reauth():
-    coordinator = _keepalive_coordinator(alive=False, cookie=True)
+async def test_light_refresh_failure_keeps_old_data():
+    coordinator, pushed = _light_coordinator(api.VklassConnectionError("down"))
     await coordinator.async_keepalive()
-    assert coordinator.client.relogins == 0
+    assert coordinator.data.scoreboard == {}
+    assert pushed == []
+
+
+async def test_light_refresh_with_expired_cookie_starts_reauth():
+    coordinator, pushed = _light_coordinator(api.VklassAuthError("gone"), cookie=True)
+    await coordinator.async_keepalive()
     assert coordinator.reauth_started == 1
+    assert pushed == []
 
 
 def test_keepalive_interval_change_restarts_the_timer():
@@ -422,6 +421,25 @@ def test_keepalive_interval_change_restarts_the_timer():
     coordinator.async_set_keepalive_interval(timedelta(minutes=30))
     assert started == [1]
     assert coordinator._keepalive_interval == timedelta(minutes=30)
+
+
+def test_care_issue_appears_after_two_days_and_goes_away():
+    from datetime import datetime as dt
+
+    coordinator = _bare_coordinator()
+    coordinator._care_issue_id = "care_test"
+    coordinator._care_failing_since = None
+    issues = sys.modules["homeassistant.helpers.issue_registry"].recorded
+    issues.clear()
+    start = dt(2026, 12, 1, 7, 0)
+    coordinator._care_failed(start)
+    coordinator._care_failed(start + timedelta(days=1))
+    assert ("create", "care_test") not in issues
+    coordinator._care_failed(start + timedelta(days=2))
+    assert ("create", "care_test") in issues
+    coordinator._care_ok()
+    assert ("delete", "care_test") in issues
+    assert coordinator._care_failing_since is None
 
 
 if __name__ == "__main__":

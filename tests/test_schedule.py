@@ -1,4 +1,4 @@
-"""Refresh schedule: full refresh at 07 and 17, 15 minutes during school start, keepalive unchanged,
+"""Refresh schedule: full refresh at 07 and 17, 15 minutes during school start, light refresh every hour,
 and a window check that only allows weekdays. Invented data only."""
 
 from __future__ import annotations
@@ -23,8 +23,8 @@ def test_full_refresh_is_at_07_and_17():
     assert const.FULL_REFRESH_HOURS == (7, 17)
 
 
-def test_keepalive_stays_every_10_minutes():
-    assert const.KEEPALIVE_INTERVAL == timedelta(minutes=10)
+def test_light_refresh_is_hourly():
+    assert const.KEEPALIVE_INTERVAL == timedelta(hours=1)
 
 
 def test_presence_window_is_weekday_morning():

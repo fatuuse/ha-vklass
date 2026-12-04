@@ -79,3 +79,57 @@ def test_repeated_source_failure_warns_once(caplog):
             coordinator._log_source_failure("care", "care schedule", err)
     levels = [r.levelno for r in caplog.records if "care schedule" in r.getMessage()]
     assert levels == [logging.WARNING, logging.DEBUG, logging.DEBUG]
+
+
+def _care_child(entry):
+    schedule = {"2026-11-03": entry} if entry else {"2026-11-04": {}}
+    return models.ChildData(care_raw={"schedule": schedule})
+
+
+def _day(**kw):
+    base = {"start": "07:00", "end": "16:00", "on_leave": False, "closed": False}
+    return base | kw
+
+
+def test_care_today():
+    today = NOW.date()
+    assert summaries.care_today({"1": _care_child(_day())}, today) is True
+    assert summaries.care_today({"1": _care_child(_day(on_leave=True))}, today) is False
+    assert summaries.care_today({"1": _care_child(_day(closed=True))}, today) is False
+    assert summaries.care_today({"1": _care_child(None)}, today) is False
+    # Unknown care data never skips the presence refresh
+    assert summaries.care_today({"1": models.ChildData()}, today) is None
+
+
+async def test_school_data_is_fetched_once_a_day():
+    coordinator_module = importlib.import_module(f"{PKG}.coordinator")
+    coordinator = coordinator_module.VklassCoordinator.__new__(
+        coordinator_module.VklassCoordinator
+    )
+    coordinator._school_cache = {}
+    coordinator._school_cache_day = None
+    calls: list[int] = []
+
+    async def fetch(student_id, school_id):
+        calls.append(student_id)
+        return {"grade_term": str(len(calls))}
+
+    coordinator._async_fetch_school_data = fetch
+    day = NOW.date()
+    first = await coordinator._async_school_data("1", 1, 9, day)
+    again = await coordinator._async_school_data("1", 1, 9, day)
+    assert first == again and calls == [1]
+    await coordinator._async_school_data("1", 1, 8, day)
+    assert calls == [1, 1]
+    await coordinator._async_school_data("1", 1, 9, day.replace(day=4))
+    assert calls == [1, 1, 1]
+
+
+def test_child_data_rejects_unknown_fields():
+    child = models.ChildData.from_api({"id": 1, "name": "Test", "food": {}})
+    assert child.id == 1
+    try:
+        child.apply({"no_such_field": 1})
+    except KeyError:
+        return
+    raise AssertionError("unknown fields must raise")

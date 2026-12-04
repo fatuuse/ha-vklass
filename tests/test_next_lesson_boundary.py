@@ -15,6 +15,7 @@ _pkg.__path__ = [str(ROOT / "custom_components" / "vklass")]
 sys.modules[PKG] = _pkg
 
 summaries = importlib.import_module(f"{PKG}.summaries")
+models = importlib.import_module(f"{PKG}.models")
 
 
 def _lesson(start, end, category="lecture", cancelled=False):
@@ -27,7 +28,9 @@ def _lesson(start, end, category="lecture", cancelled=False):
     }
 
 
-CHILD = {"calendar_events": [_lesson("2026-11-09T09:00:00", "2026-11-09T10:00:00")]}
+CHILD = models.ChildData(
+    calendar_events=[_lesson("2026-11-09T09:00:00", "2026-11-09T10:00:00")]
+)
 
 
 def test_before_the_lesson_starts_the_recalculation_is_10_minutes_after_the_start():
@@ -46,12 +49,12 @@ def test_after_10_minutes_the_next_recalculation_is_just_after_the_end():
 
 
 def test_cancelled_and_non_lesson_events_are_ignored():
-    child = {
-        "calendar_events": [
+    child = models.ChildData(
+        calendar_events=[
             _lesson("2026-11-09T09:00:00", "2026-11-09T10:00:00", cancelled=True),
             _lesson("2026-11-09T11:00:00", "2026-11-09T12:00:00", category="plan"),
         ]
-    }
+    )
     assert (
         summaries.next_lesson_boundary({"a": child}, datetime(2026, 11, 9, 8, 0))
         is None
