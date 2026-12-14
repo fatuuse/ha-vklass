@@ -110,7 +110,8 @@ def test_fetch_timing_logged_at_debug():
 
 # ── Change 5: per-child entities are added and removed as children come and go ──
 def test_all_platforms_use_async_add_child_entities():
-    assert "async_remove" in (INTEGRATION / "entity.py").read_text()
+    # Entities are removed by Home Assistant with the child's device, not by the integration
+    assert "async_remove()" not in (INTEGRATION / "entity.py").read_text()
     for fname in ["sensor.py", "binary_sensor.py", "button.py", "calendar.py"]:
         src = (INTEGRATION / fname).read_text()
         assert "async_add_child_entities" in src, f"{fname} missing call"
