@@ -33,8 +33,13 @@ class VklassReportAbsenceButton(VklassChildEntity, ButtonEntity):
         super().__init__(coordinator, entry, child_key, "report_absence")
 
     async def async_press(self) -> None:
+        student_id = self.child.id
+        if student_id is None:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="student_not_found"
+            )
         try:
-            result = await self.coordinator.async_report_absence_today(self.child.id)
+            result = await self.coordinator.async_report_absence_today(student_id)
         except VklassAuthError as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="login_rejected"

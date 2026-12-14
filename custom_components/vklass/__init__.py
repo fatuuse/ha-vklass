@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 from typing import Final
 
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
@@ -14,7 +13,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
 from .const import DOMAIN
-from .coordinator import VklassCoordinator
+from .coordinator import VklassConfigEntry, VklassCoordinator
 from .services import async_register_services
 
 _LOGGER = logging.getLogger(__name__)
@@ -27,12 +26,13 @@ PLATFORMS = [
     Platform.NUMBER,
 ]
 
-type VklassConfigEntry = ConfigEntry[VklassCoordinator]
-
 CONFIG_VERSION: Final = 1
 
 # Set up from the UI only
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+__all__ = ["VklassConfigEntry"]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:

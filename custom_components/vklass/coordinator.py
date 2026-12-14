@@ -89,10 +89,16 @@ def _recompute(
             child.apply(summarize_absences(by_id, child.id, now))
 
 
+type VklassConfigEntry = ConfigEntry[VklassCoordinator]
+
+
 class VklassCoordinator(DataUpdateCoordinator[VklassData]):
     """Polls Vklass for all children, news, scoreboard and school data."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+    # Always set: the coordinator is created for one entry
+    config_entry: VklassConfigEntry
+
+    def __init__(self, hass: HomeAssistant, entry: VklassConfigEntry) -> None:
         super().__init__(
             hass,
             _LOGGER,
@@ -116,7 +122,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         # Child key -> (school id, grades and courses)
         self._school_cache: dict[str, tuple[int, dict[str, Any]]] = {}
         self._school_cache_since: date | None = None
-        self._boundary_unsub = None
+        self._boundary_unsub: CALLBACK_TYPE | None = None
         self._issue_id = f"session_expired_{entry.entry_id}"
         self._expired_logged = False
         self._failing_sources: set[str] = set()

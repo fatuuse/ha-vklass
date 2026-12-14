@@ -83,9 +83,12 @@ class VklassChildCalendar(VklassChildEntity, CalendarEntity):
         self, hass: HomeAssistant, start_date: datetime, end_date: datetime
     ) -> list[CalendarEvent]:
         """Events for the range Home Assistant asks for, fetched from Vklass."""
+        student_id = self.child.id
+        if student_id is None:
+            return []
         allowed = self._allowed()
         raw_events = await self.coordinator.async_get_calendar_events(
-            self.child.id,
+            student_id,
             dt_util.as_local(start_date),
             dt_util.as_local(end_date),
         )
