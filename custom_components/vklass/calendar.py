@@ -17,8 +17,12 @@ from .const import (
     OPTION_HIDE_MULTIDAY_ALLDAY,
 )
 from .coordinator import VklassCoordinator
-from .entity import VklassChildEntity, async_track_child_removal
+from .entity import VklassChildEntity, async_add_child_entities
+from .models import ChildData
 from .summaries import is_multiday_all_day
+
+# Entities only read coordinator data
+PARALLEL_UPDATES = 0
 
 
 def _to_calendar_event(event: dict[str, Any]) -> CalendarEvent:
@@ -51,7 +55,6 @@ def _to_calendar_event(event: dict[str, Any]) -> CalendarEvent:
 
 
 class VklassChildCalendar(VklassChildEntity, CalendarEntity):
-    _attr_icon = "mdi:calendar-account"
     _attr_translation_key = "schedule"
 
     def __init__(
@@ -99,10 +102,10 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
-    entities_by_child: dict[str, list] = {
-        key: [VklassChildCalendar(coordinator, entry, key)]
-        for key, child in coordinator.data.children.items()
-        if child.id is not None
-    }
-    async_add_entities(e for elist in entities_by_child.values() for e in elist)
-    async_track_child_removal(coordinator, entry, entities_by_child)
+
+    def build(key: str, child: ChildData) -> list[VklassChildEntity]:
+        if child.id is None:
+            return []
+        return [VklassChildCalendar(coordinator, entry, key)]
+
+    async_add_child_entities(coordinator, entry, async_add_entities, build)

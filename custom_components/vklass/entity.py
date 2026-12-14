@@ -6,10 +6,12 @@ Children are keyed internally by student id. The device and entity names come fr
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
@@ -62,29 +64,45 @@ class VklassChildEntity(CoordinatorEntity[VklassCoordinator]):
 
 
 @callback
-def async_track_child_removal(
+def async_add_child_entities(
     coordinator: VklassCoordinator,
     entry: ConfigEntry,
-    entities_by_child: dict[str, list[VklassChildEntity]],
+    async_add_entities: AddEntitiesCallback,
+    build: Callable[[str, ChildData], list[VklassChildEntity]],
 ) -> None:
-    """Schedule removal of per-child entities when a child disappears from coordinator data.
+    """Add per-child entities now, for children that appear later, and remove them when a child goes.
 
-    Call once per platform after async_add_entities. Pass a dict mapping child key to the
-    list of entities added for that child. Account-level entities are not tracked here.
+    Call once per platform. `build` returns the entities for one child (may be empty).
+    Account-level entities are not handled here.
     """
+    entities_by_child: dict[str, list[VklassChildEntity]] = {}
 
-    async def _listener() -> None:
-        current = set(coordinator.data.children.keys())
-        for key in list(entities_by_child.keys()):
-            if key not in current:
-                for entity in entities_by_child.pop(key):
-                    _LOGGER.debug(
-                        "Removing an entity for a child that is no longer on the account"
-                    )
-                    await entity.async_remove()
+    @callback
+    def _add_new() -> None:
+        new: list[VklassChildEntity] = []
+        for key, child in coordinator.data.children.items():
+            if key not in entities_by_child:
+                entities_by_child[key] = build(key, child)
+                new.extend(entities_by_child[key])
+        if new:
+            async_add_entities(new)
 
-    entry.async_on_unload(
-        coordinator.async_add_listener(
-            lambda: coordinator.hass.async_create_task(_listener())
-        )
-    )
+    async def _remove_gone() -> None:
+        current = coordinator.data.children
+        for key in [k for k in entities_by_child if k not in current]:
+            _LOGGER.debug(
+                "Removing entities for a child that is no longer on the account"
+            )
+            for entity in entities_by_child.pop(key):
+                await entity.async_remove()
+
+    @callback
+    def _on_update() -> None:
+        if len(entities_by_child) != len(coordinator.data.children) or any(
+            key not in entities_by_child for key in coordinator.data.children
+        ):
+            _add_new()
+            coordinator.hass.async_create_task(_remove_gone())
+
+    _add_new()
+    entry.async_on_unload(coordinator.async_add_listener(_on_update))
