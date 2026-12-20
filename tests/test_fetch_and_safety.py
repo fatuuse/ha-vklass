@@ -245,7 +245,7 @@ async def test_news_page_data_with_js_escaped_json_is_read():
         "title": 'Test "quoted" news',
         "publishDate": (today - timedelta(days=1)).isoformat(),
         "introText": "Intro",
-        "text": "Line one\r\nLine two",
+        "text": "<p>Line one</p><p>Line <b>two</b></p>",
         "tags": [],
         "children": [],
         "files": [],
@@ -261,4 +261,5 @@ async def test_news_page_data_with_js_escaped_json_is_read():
     # An empty welcome page: the articles can only come from the news page data
     news = await _client({api.NEWS_URL: page, api.HOME_URL: ""}).get_news()
     assert [n["title"] for n in news] == ['Test "quoted" news']
-    assert "Line two" in news[0]["text"]
+    # Paragraphs become lines, not one run-on line
+    assert news[0]["text"] == "Line one\nLine two"
