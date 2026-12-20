@@ -1171,8 +1171,14 @@ def _articles_from_news_page(page: str) -> list[dict[str, Any]] | None:
     if match is None:
         return None
     try:
-        data = json.loads(match.group(1).replace("\\'", "'"))
-    except ValueError:
+        # A JavaScript string: the JSON's quotes and backslashes are escaped once more
+        data = _decode_embedded_json(match.group(1))
+    except ValueError as err:
+        _LOGGER.debug(
+            "News page data could not be decoded (%s), using the welcome page", err
+        )
+        return None
+    if not isinstance(data, dict):
         return None
     articles = data.get("newsArticles")
     return articles if isinstance(articles, list) else None
