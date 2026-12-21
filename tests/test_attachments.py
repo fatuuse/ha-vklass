@@ -97,6 +97,8 @@ async def test_download_with_cookie() -> None:
     client = api.VklassClient(session, cookie="test-cookie")  # type: ignore[arg-type]
     assert await client.download_file(URL, 1000) == b"%PDF"
     assert session.calls[0]["allow_redirects"] is False
+    # Without a Referer from a Vklass page, files.vklass.se answers HTTP 403
+    assert session.calls[0]["headers"]["Referer"] == "https://custodian.vklass.se/"
 
 
 async def test_refused_file_is_not_an_auth_error() -> None:
@@ -476,3 +478,15 @@ def test_cached_file_reports_its_real_type(tmp_path: pathlib.Path) -> None:
     cache.store(ref, b"\x89PNG\r\n\x1a\nrest")
     assert ref.mime_type == "image/jpeg"
     assert cache.content_type(ref) == "image/png"
+
+
+def test_bound_string_is_fast_on_long_runs_of_backslashes() -> None:
+    """CodeQL: the old pattern could backtrack exponentially on '"' followed by many '\\a'."""
+    started = time.monotonic()
+    assert pages._bound_string('"' + "\\a" * 50_000) is None
+    assert time.monotonic() - started < 1
+    assert (
+        pages._bound_string("'Ingen bedömning' || '-' | removeHTML")
+        == "Ingen bedömning"
+    )
+    assert pages._bound_string("'it\\'s'") == "it's"
