@@ -17,6 +17,8 @@ from typing import Any, Final
 
 from bs4 import BeautifulSoup, Tag
 
+from .models import AssignmentDetails, NewsFile
+
 PARSER: Final = "html.parser"
 
 _STUDENT_IDS_HREF: Final = re.compile(r"studentIds=(\d+)")
@@ -239,3 +241,62 @@ def input_value(page: str, element_id: str) -> str | None:
     """Value of a form input, found by its id."""
     element = soup(page).find("input", id=element_id)
     return _attr(element, "value") if isinstance(element, Tag) else None
+
+
+_ASSESSMENT_LABEL: Final = re.compile(r"bed\u00f6mning", re.IGNORECASE)
+
+
+_BOUND_LITERAL: Final = re.compile(r"""^\s*(['"])((?:\\.|(?!\1).)*)\1""")
+
+
+def _bound_string(value: str) -> str | None:
+    """The string literal at the start of an Aurelia binding.
+
+    Vklass writes innerhtml.bind="'Ingen bed\u00f6mning' || '-' | removeHTML | linkify".
+    """
+    match = _BOUND_LITERAL.match(value)
+    if match is None:
+        return None
+    return match.group(2).replace("\\'", "'").strip() or None
+
+
+def assignment_details(page: str) -> AssignmentDetails:
+    """Kind, subject, assessment type and attachments from an assignment's page.
+
+    The tags line reads "<kind>, <subject>", such as "Prov, Samh\u00e4llskunskap". The page is a
+    template filled in by the browser: values are in bound attributes, display fields in
+    innerhtml.bind and attachments as JSON in files.bind.
+    """
+    document = soup(page)
+    tags = [t.strip() for t in _text(document.select_one(".text-tags")).split(",")]
+    tags = [t for t in tags if t]
+    assessment: str | None = None
+    for display in document.select(".vk-field"):
+        label = _text(display.select_one(".vk-field__label__text"))
+        if not _ASSESSMENT_LABEL.search(label):
+            continue
+        bound = display.find(True, attrs={"innerhtml.bind": True})
+        if isinstance(bound, Tag):
+            value = _bound_string(_attr(bound, "innerhtml.bind") or "")
+            assessment = None if value in (None, "-") else value
+        break
+
+    files: list[NewsFile] = []
+    for element in document.find_all(True, attrs={"files.bind": True}):
+        try:
+            entries = json.loads(_attr(element, "files.bind") or "")
+        except ValueError:
+            continue
+        for entry in entries if isinstance(entries, list) else []:
+            if not isinstance(entry, dict) or entry.get("isFolder"):
+                continue
+            url = entry.get("url")
+            if isinstance(url, str) and url:
+                name = entry.get("nameWithExtension") or entry.get("name") or ""
+                files.append({"name": str(name), "url": url})
+    return {
+        "kind": tags[0] if tags else None,
+        "subject": tags[1] if len(tags) > 1 else None,
+        "assessment": assessment,
+        "files": files,
+    }

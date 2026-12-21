@@ -8,7 +8,7 @@ Den läser information från ditt vårdnadshavarkonto och skapar sensorer per ba
 ## Vad den ger
 
 Per barn: omsorgstider och en veckolista för omsorg, närvaro, nästa lektion, lunch, betyg, kursomdömen,
-kommande frånvaro, idrottsdagar och en kalender. För kontot: nyheter, olästa meddelanden och notiser.
+kommande frånvaro, kommande uppgifter (två veckor framåt), idrottsdagar och en kalender (med anmäld frånvaro och ledighetsansökningar). För kontot: nyheter, olästa meddelanden och notiser.
 Frånvaro kan anmälas för idag med en knapp, som är inaktiverad som standard.
 
 <img src="Screenshot.png" alt="Ett barns enhet i Home Assistant med Vklass-sensorer" width="300">
@@ -110,6 +110,82 @@ data:
 ```
 
 Ändringen går direkt till skolan. Kontrollera i Vklass första gången du använder den.
+
+## Händelser
+
+Händelse-entiteter utlöses när något ändras mellan två uppdateringar. De jämför data som ändå hämtas, så de kostar inga extra anrop. Första uppdateringen efter start bara registrerar läget, så en omstart utlöser ingenting.
+
+- **Vklass › Händelser** (kontot): `new_article` med `id`, `title`, `publish_date`, `children`, `url` och `attachments` (mediaväljarvärden med `media_content_id`, `media_content_type` och filnamnet i `metadata.title`, färdiga för AI Task).
+- **<barn> › Händelser** (en per barn, alla med `child`):
+  - `attendance_changed`: `status`, `previous`
+  - `checked_in`, `checked_out`: `time`
+  - `lesson_cancelled`: `title`, `start`, `end`, `location`, `code`
+  - `new_assignment`: `title`, `kind` (Prov, Inlämningsuppgift, Övrigt), `subject`, `start`, `description` (kort), `url`, `assessment`, `attachments`. Bara för uppgifter som inte fanns vid förra uppdateringen, inte för sådana som kommer in i tvåveckorsfönstret när dagarna går.
+  - `absence_reported`: `start`, `end`, `type`
+  - `leave_status_changed`: `start`, `end`, `status`, `previous`
+  - `care_time_changed`: `date`, `start`, `end`, `on_leave`, `closed`, `previous_start`, `previous_end`
+  - `new_grade`: `subject`, `grade`, `term`
+  - `course_judgement`: `subject`, `judgement`, `date`
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.alex_handelser
+    not_from: unavailable
+conditions:
+  - condition: state
+    entity_id: event.alex_handelser
+    attribute: event_type
+    state: lesson_cancelled
+actions:
+  - action: notify.notify
+    data:
+      message: "{{ trigger.to_state.attributes.title }} är inställd"
+```
+
+## Bilagor
+
+Bilagor till nyheter och kommande uppgifter finns i mediabläddraren under **Vklass**, en mapp per nyhet eller uppgift, och kan ges till AI Task. De hämtas via integrationens Vklass-session första gången de öppnas, sparas i 30 dagar (högst 100 MB) i Home Assistants cachemapp och hämtas igen vid behov. De läggs inte i mediamappen. En hämtning som visar sig vara en webbsida (en inloggnings- eller felsida) sparas aldrig.
+
+Nyhetssensorns attribut och händelserna `new_article` och `new_assignment` har varje bilagas `media_content_id`. Nya uppgifters sidor läses för bilagor och bedömningstyp, högst 5 per uppdatering och varje sida en gång.
+
+För en notis ger `vklass.get_attachment_url` en signerad länk som fungerar utan inloggning, i det antal minuter du väljer (högst en vecka, och tills Home Assistant startas om). Länken skapas när den efterfrågas och sparas aldrig i något tillstånd eller attribut:
+
+```yaml
+  - action: vklass.get_attachment_url
+    data:
+      media_content_id: "{{ trigger.to_state.attributes.attachments[0].media_content_id }}"
+      expires: 120
+    response_variable: link
+  - action: notify.mobile_app_telefon
+    data:
+      message: "{{ trigger.to_state.attributes.title }}"
+      data:
+        url: "{{ link.url }}"
+```
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.vklass_handelser
+    not_from: unavailable
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.to_state.attributes.event_type == 'new_article'
+         and trigger.to_state.attributes.attachments | count > 0 }}
+actions:
+  - action: ai_task.generate_data
+    data:
+      task_name: Sammanfatta skolbrev
+      instructions: Sammanfatta det bifogade brevet i tre korta punkter.
+      attachments: "{{ trigger.to_state.attributes.attachments }}"
+    response_variable: summary
+  - action: notify.notify
+    data:
+      title: "{{ trigger.to_state.attributes.title }}"
+      message: "{{ summary.data }}"
+```
 
 ## Föreslagna notiser
 

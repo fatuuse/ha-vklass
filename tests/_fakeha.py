@@ -78,7 +78,33 @@ def install() -> None:
         CALLBACK_TYPE=_Any,
         HomeAssistant=_Any,
         ServiceCall=_Any,
+        ServiceResponse=dict,
+        SupportsResponse=types.SimpleNamespace(ONLY="only", OPTIONAL="optional"),
         callback=lambda f: f,
+    )
+    _module("homeassistant.components.http")
+    _module(
+        "homeassistant.components.http.auth",
+        async_sign_path=lambda hass, path, expiration, **kw: f"{path}?authSig=test",
+    )
+
+    class NoURLAvailableError(Exception):
+        pass
+
+    def _get_url(hass: Any, **kw: Any) -> str:
+        raise NoURLAvailableError
+
+    _module(
+        "homeassistant.helpers.network",
+        NoURLAvailableError=NoURLAvailableError,
+        get_url=_get_url,
+    )
+    import datetime as _dt
+
+    _module("homeassistant.util")
+    _module(
+        "homeassistant.util.dt",
+        now=lambda: _dt.datetime.now(_dt.UTC),
     )
     _module(
         "homeassistant.exceptions",
@@ -98,6 +124,13 @@ def install() -> None:
         async_call_later=lambda *a, **k: lambda: None,
         async_track_time_interval=lambda *a, **k: lambda: None,
         async_track_time_change=lambda *a, **k: lambda: None,
+    )
+    sent: list[tuple[str, Any]] = []
+    _module(
+        "homeassistant.helpers.dispatcher",
+        async_dispatcher_send=lambda hass, signal, *args: sent.append((signal, args)),
+        async_dispatcher_connect=lambda hass, signal, target: lambda: None,
+        sent=sent,
     )
     issues: list[tuple[str, str]] = []
     ir = _module(
@@ -136,4 +169,7 @@ def install() -> None:
         Schema=Schema,
         Required=lambda k: k,
         Optional=lambda k, default=None: k,
+        All=lambda *validators: validators,
+        Coerce=lambda kind: kind,
+        Range=lambda **kw: kw,
     )

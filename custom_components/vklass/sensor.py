@@ -36,6 +36,17 @@ class VklassChildSensorDescription(SensorEntityDescription):
 
 CHILD_SENSORS: tuple[VklassChildSensorDescription, ...] = (
     VklassChildSensorDescription(
+        key="assignments",
+        translation_key="assignments",
+        value_fn=lambda c: len(c.assignments),
+        attrs_fn=lambda c: {
+            "assignments": [
+                {k: v for k, v in a.items() if k != "details_read"}
+                for a in c.assignments
+            ]
+        },
+    ),
+    VklassChildSensorDescription(
         key="care_time",
         translation_key="care_time",
         value_fn=lambda c: c.caretime,
@@ -45,6 +56,7 @@ CHILD_SENSORS: tuple[VklassChildSensorDescription, ...] = (
         key="attendance",
         translation_key="attendance",
         value_fn=lambda c: c.check,
+        attrs_fn=lambda c: {"state": c.attendance_state, "time": c.attendance_time},
     ),
     VklassChildSensorDescription(
         key="next_lesson",
@@ -123,6 +135,8 @@ COURSE_SENSORS: tuple[VklassChildSensorDescription, ...] = (
 
 class VklassChildSensor(VklassChildEntity, SensorEntity):
     entity_description: VklassChildSensorDescription
+    # Can hold long texts: kept out of the recorder, which limits attributes to 16 KB
+    _unrecorded_attributes = frozenset({"assignments"})
 
     def __init__(
         self,
@@ -169,6 +183,12 @@ SERVICE_SENSORS: tuple[VklassServiceSensorDescription, ...] = (
         translation_key="notifications",
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda d: d.scoreboard.get("notifications"),
+        # Makes it visible when Vklass could not be reached and the values are old
+        attrs_fn=lambda d: {
+            "data_current": d.failing_since is None,
+            "updated_at": d.updated_at,
+            "failing_since": d.failing_since,
+        },
     ),
 )
 

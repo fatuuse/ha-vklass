@@ -39,6 +39,9 @@
       },
       "notifications": {
         "default": "mdi:bell-outline"
+      },
+      "assignments": {
+        "default": "mdi:book-open-page-variant-outline"
       }
     },
     "binary_sensor": {
@@ -74,6 +77,14 @@
       },
       "update": {
         "default": "mdi:refresh"
+      }
+    },
+    "event": {
+      "account_events": {
+        "default": "mdi:bell-ring-outline"
+      },
+      "child_events": {
+        "default": "mdi:school-outline"
       }
     }
   }

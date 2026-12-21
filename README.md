@@ -8,7 +8,7 @@ It reads information from your parent account and creates sensors per child in H
 ## What it provides
 
 Per child: care times and a weekly care list, attendance, next lesson, lunch, grades, course judgements,
-upcoming absences, idrott days and a calendar. For the account: news, unread messages and notifications.
+upcoming absences, upcoming assignments (two weeks ahead), idrott days and a calendar (with reported absences and leave applications). For the account: news, unread messages and notifications.
 Absences can be reported for today with a button, which is disabled by default.
 
 <img src="Screenshot.png" alt="A child's device in Home Assistant with Vklass sensors" width="300">
@@ -110,6 +110,82 @@ data:
 ```
 
 The change goes straight to the school. Check it in Vklass the first time you use it.
+
+## Events
+
+Event entities fire when something changes between two updates. They compare data that is fetched anyway, so they cost no extra requests. The first update after start-up only records the current state, so a restart fires nothing.
+
+- **Vklass › Events** (account): `new_article` with `id`, `title`, `publish_date`, `children`, `url` and `attachments` (media selector values with `media_content_id`, `media_content_type` and the file name in `metadata.title`, ready for AI Task).
+- **<child> › Events** (one per child, all with `child`):
+  - `attendance_changed`: `status`, `previous`
+  - `checked_in`, `checked_out`: `time`
+  - `lesson_cancelled`: `title`, `start`, `end`, `location`, `code`
+  - `new_assignment`: `title`, `kind` (Prov, Inlämningsuppgift, Övrigt), `subject`, `start`, `description` (short), `url`, `assessment`, `attachments`. Only for assignments that were not there at the last update, not for those that come into the two-week window as days pass.
+  - `absence_reported`: `start`, `end`, `type`
+  - `leave_status_changed`: `start`, `end`, `status`, `previous`
+  - `care_time_changed`: `date`, `start`, `end`, `on_leave`, `closed`, `previous_start`, `previous_end`
+  - `new_grade`: `subject`, `grade`, `term`
+  - `course_judgement`: `subject`, `judgement`, `date`
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.alex_events
+    not_from: unavailable
+conditions:
+  - condition: state
+    entity_id: event.alex_events
+    attribute: event_type
+    state: lesson_cancelled
+actions:
+  - action: notify.notify
+    data:
+      message: "{{ trigger.to_state.attributes.title }} is cancelled"
+```
+
+## Attachments
+
+Attachments of the news and of upcoming assignments are in the media browser under **Vklass**, one folder per article or assignment, and can be given to AI Task. They are downloaded through the integration's Vklass session the first time they are opened, kept for 30 days (at most 100 MB) in Home Assistant's cache folder, and downloaded again when needed. They are not put in the media folder. A download that turns out to be a web page (a sign-in or error page) is never saved.
+
+The news sensor's attributes and the `new_article` and `new_assignment` events carry each attachment's `media_content_id`. The pages of new assignments are read for their attachments and assessment type, at most 5 per refresh and each one once.
+
+For a notification, `vklass.get_attachment_url` returns a signed link that works without signing in, for the minutes you choose (at most a week, and until Home Assistant restarts). The link is made when asked for and never stored in a state or attribute:
+
+```yaml
+  - action: vklass.get_attachment_url
+    data:
+      media_content_id: "{{ trigger.to_state.attributes.attachments[0].media_content_id }}"
+      expires: 120
+    response_variable: link
+  - action: notify.mobile_app_phone
+    data:
+      message: "{{ trigger.to_state.attributes.title }}"
+      data:
+        url: "{{ link.url }}"
+```
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.vklass_events
+    not_from: unavailable
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.to_state.attributes.event_type == 'new_article'
+         and trigger.to_state.attributes.attachments | count > 0 }}
+actions:
+  - action: ai_task.generate_data
+    data:
+      task_name: Summarize school letter
+      instructions: Summarize the attached letter in three short points.
+      attachments: "{{ trigger.to_state.attributes.attachments }}"
+    response_variable: summary
+  - action: notify.notify
+    data:
+      title: "{{ trigger.to_state.attributes.title }}"
+      message: "{{ summary.data }}"
+```
 
 ## Suggested notifications
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import AsyncGenerator
 from pathlib import Path
 
 import pytest
@@ -12,47 +11,23 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 
+from custom_components.vklass.api import VklassConnectionError
 from custom_components.vklass.const import (
-    AUTH_PASSWORD,
-    CONF_AUTH_METHOD,
-    DATA_PASSWORD,
     DATA_SCHOOL_IDS,
-    DATA_USERNAME,
     DOMAIN,
+    FAILED_REFRESH_RETRY,
 )
 from custom_components.vklass.models import ChildData, VklassData
 
 from .conftest import STUDENT_A, FakeVklassClient, make_child
-
-
-@pytest.fixture
-async def loaded_entry(
-    hass: HomeAssistant, fake_client: FakeVklassClient
-) -> AsyncGenerator[MockConfigEntry]:
-    """A loaded entry. Unloaded afterwards, so no timers are left running."""
-    entry = _entry()
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    yield entry
-    if entry.state is ConfigEntryState.LOADED:
-        assert await hass.config_entries.async_unload(entry.entry_id)
-        await hass.async_block_till_done()
-
-
-def _entry() -> MockConfigEntry:
-    return MockConfigEntry(
-        domain=DOMAIN,
-        title="Vklass (test)",
-        unique_id="test-user",
-        data={
-            CONF_AUTH_METHOD: AUTH_PASSWORD,
-            DATA_USERNAME: "test-user",
-            DATA_PASSWORD: "test-pass",
-        },
-    )
+from .conftest import make_entry as _entry
 
 
 async def test_setup_creates_entities_and_unloads(
@@ -223,3 +198,101 @@ async def test_device_of_a_removed_child_goes_after_two_refreshes(
     assert entities.async_get(calendar_id) is None
     # The account device stays
     assert devices.async_get_device(identifiers={(DOMAIN, loaded_entry.entry_id)})
+
+
+async def test_failed_full_refresh_keeps_data_and_retries_every_hour(
+    hass: HomeAssistant, fake_client: FakeVklassClient, loaded_entry: MockConfigEntry
+) -> None:
+    """No network at a full refresh: the old data stays, and it is tried again every hour."""
+    coordinator = loaded_entry.runtime_data
+    before = coordinator.data
+    fake_client.fail_with = VklassConnectionError("no network")
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.data is before
+    assert before.failing_since is not None
+    state = hass.states.get("sensor.vklass_notifications")
+    assert state is not None
+    assert state.attributes["data_current"] is False
+    failed = fake_client.calls.count("children")
+
+    # Still down an hour later: one more try, the data is kept
+    async_fire_time_changed(hass, dt_util.utcnow() + FAILED_REFRESH_RETRY)
+    await hass.async_block_till_done()
+    assert fake_client.calls.count("children") == failed + 1
+    assert coordinator.data is before
+
+    # Back up: the next hourly try brings new data and no further retry is left
+    fake_client.fail_with = None
+    async_fire_time_changed(hass, dt_util.utcnow() + FAILED_REFRESH_RETRY * 2)
+    await hass.async_block_till_done()
+    assert coordinator.data is not before
+    assert coordinator._retry_unsub is None
+    assert coordinator.data.failing_since is None
+    assert coordinator.data.updated_at is not None
+
+
+async def test_account_without_care_sets_up_and_stops_asking_for_care(
+    hass: HomeAssistant, fake_client: FakeVklassClient
+) -> None:
+    """HTTP 403 on the care pages: setup works, no re-auth, no Repairs issue, care not polled."""
+    fake_client.care_forbidden = True
+    entry = _entry()
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    try:
+        assert entry.state is ConfigEntryState.LOADED
+        assert not list(entry.async_get_active_flows(hass, {"reauth"}))
+        coordinator = entry.runtime_data
+        assert coordinator.last_update_success
+        child = coordinator.data.children[str(STUDENT_A)]
+        assert child.care_raw is None
+        # The week view is not asked for either
+        assert "care_days" not in fake_client.calls
+        assert not [
+            issue
+            for (domain, _), issue in ir.async_get(hass).issues.items()
+            if domain == DOMAIN
+        ]
+
+        # Presence refreshes read only the welcome page
+        care_calls = fake_client.calls.count("care")
+        await coordinator._async_fetch_presence()
+        assert fake_client.calls.count("care") == care_calls
+
+        # A full refresh checks the care page again
+        await coordinator.async_refresh()
+        assert fake_client.calls.count("care") == care_calls + 1
+    finally:
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+
+
+async def test_saved_calendar_categories_get_absences(
+    hass: HomeAssistant, fake_client: FakeVklassClient
+) -> None:
+    """Entries from before 1.2 with chosen categories get absences and leave applications."""
+    template = _entry()
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=template.title,
+        data=dict(template.data),
+        options={"calendar_categories": ["lecture", "assignment"]},
+        version=1,
+        minor_version=1,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    try:
+        assert entry.minor_version == 3
+        assert entry.options["calendar_categories"] == [
+            "lecture",
+            "assignment",
+            "absence",
+            "leave",
+        ]
+    finally:
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()

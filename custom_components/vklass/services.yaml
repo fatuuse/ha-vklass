@@ -36,3 +36,19 @@ set_care_day:
       selector:
         text:
           multiline: true
+
+get_attachment_url:
+  fields:
+    media_content_id:
+      required: true
+      example: "media-source://vklass/01J.../ded21ca3-709f-42f7-9373-6c5dc15ad576.pdf"
+      selector:
+        text:
+    expires:
+      default: 60
+      selector:
+        number:
+          min: 1
+          max: 10080
+          unit_of_measurement: min
+          mode: box

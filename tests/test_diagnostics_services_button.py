@@ -40,6 +40,10 @@ Unauthorized = sys.modules["homeassistant.exceptions"].Unauthorized
 
 
 # ── diagnostics ──────────────────────────────────────────────────────────────
+async def _stats():
+    return SimpleNamespace(files=2, bytes=1024, links=3)
+
+
 async def test_diagnostics_redacts_credentials_and_omits_names_and_ids():
     entry = SimpleNamespace(
         data={
@@ -63,7 +67,12 @@ async def test_diagnostics_redacts_credentials_and_omits_names_and_ids():
                 },
                 news=[1, 2],
                 scoreboard={"b": 1, "a": 2},
-            )
+            ),
+            attachments=SimpleNamespace(
+                known={"ded21ca3-709f-42f7-9373-6c5dc15ad576.pdf": object()},
+                async_stats=_stats,
+            ),
+            assignment_details={1: {}},
         ),
     )
     result = await diagnostics.async_get_config_entry_diagnostics(None, entry)
@@ -88,6 +97,14 @@ async def test_diagnostics_redacts_credentials_and_omits_names_and_ids():
     ]
     assert result["news_items"] == 2
     assert result["scoreboard_keys"] == ["a", "b"]
+    assert result["attachments"] == {
+        "known_now": 1,
+        "cached_files": 2,
+        "cached_bytes": 1024,
+        "known_links": 3,
+    }
+    assert result["assignment_pages_read"] == 1
+    assert "ded21ca3" not in text
 
 
 # ── services ─────────────────────────────────────────────────────────────────
@@ -268,6 +285,7 @@ def _bare_coordinator():
     coordinator.hass = object()
     coordinator.reauth_started = 0
     coordinator.config_entry = SimpleNamespace(
+        entry_id="entry1",
         async_start_reauth=lambda hass: setattr(
             coordinator, "reauth_started", coordinator.reauth_started + 1
         ),
@@ -276,6 +294,13 @@ def _bare_coordinator():
     coordinator._expired_logged = False
     coordinator._keepalive_interval = coordinator_module.KEEPALIVE_INTERVAL
     coordinator._keepalive_unsub = None
+    coordinator.data = None
+    coordinator._retry_unsub = None
+
+    async def _no_op(*args):
+        return None
+
+    coordinator.attachments = SimpleNamespace(async_update=_no_op, async_cleanup=_no_op)
     return coordinator
 
 
@@ -361,7 +386,7 @@ async def test_async_start_registers_timers_and_listener_for_unload():
         add_update_listener=lambda listener: lambda: None,
     )
     coordinator.async_start(entry)
-    assert len(unloads) == 6
+    assert len(unloads) == 7
 
 
 class _LightClient:
@@ -403,11 +428,22 @@ async def test_light_refresh_updates_scoreboard_and_news():
     assert pushed == [coordinator.data]
 
 
-async def test_light_refresh_failure_keeps_old_data():
+async def test_light_refresh_failure_keeps_old_data_and_marks_it():
     coordinator, pushed = _light_coordinator(api.VklassConnectionError("down"))
     await coordinator.async_keepalive()
     assert coordinator.data.scoreboard == {}
-    assert pushed == []
+    failing_since = coordinator.data.failing_since
+    assert failing_since is not None
+    # Pushed once, so the notifications sensor shows that the data is old
+    assert pushed == [coordinator.data]
+    await coordinator.async_keepalive()
+    assert coordinator.data.failing_since == failing_since
+    assert len(pushed) == 1
+    # Works again: marked as current
+    coordinator.client.error = None
+    await coordinator.async_keepalive()
+    assert coordinator.data.failing_since is None
+    assert coordinator.data.updated_at is not None
 
 
 async def test_light_refresh_with_expired_cookie_starts_reauth():
@@ -480,3 +516,274 @@ def test_light_refresh_runs_once_a_day_on_weekends():
 
 if __name__ == "__main__":
     run_tests(globals())
+
+
+async def test_connection_error_keeps_the_previous_data():
+    coordinator = _bare_coordinator()
+    previous = models.VklassData(
+        children={},
+        news=[],
+        news_summary=models.NewsSummary(count=0, articles=[], latest_text=""),
+        scoreboard={},
+    )
+    coordinator.data = previous
+
+    async def fetch():
+        raise api.VklassConnectionError("no network")
+
+    coordinator._async_fetch = fetch
+    assert await coordinator._async_update_data() is previous
+    assert previous.failing_since is not None
+    assert coordinator._retry_unsub is not None
+    # An auth error is still raised, also with previous data
+    coordinator._create_session_issue = lambda: None
+
+    async def refused():
+        raise api.VklassAuthError("nope")
+
+    coordinator._async_fetch = refused
+    try:
+        await coordinator._async_update_data()
+    except HomeAssistantError:
+        return
+    raise AssertionError("expected an auth error")
+
+
+# ── get_attachment_url ───────────────────────────────────────────────────────
+GUID = "ded21ca3-709f-42f7-9373-6c5dc15ad576"
+
+
+def _attachment_hass(known: bool):
+    files_module = importlib.import_module(f"{PKG}.files")
+
+    async def async_ref(key):
+        if not known:
+            raise files_module.FileNotKnownError(key)
+        return object()
+
+    entry = SimpleNamespace(
+        domain="vklass",
+        state=services.ConfigEntryState.LOADED,
+        runtime_data=SimpleNamespace(attachments=SimpleNamespace(async_ref=async_ref)),
+    )
+    return SimpleNamespace(
+        config_entries=SimpleNamespace(
+            async_get_entry=lambda entry_id: entry if entry_id == "entry1" else None
+        )
+    )
+
+
+async def test_attachment_url_is_signed_and_limited_in_time():
+    call = SimpleNamespace(
+        data={
+            "media_content_id": f"media-source://vklass/entry1/{GUID}.pdf",
+            "expires": 30,
+        }
+    )
+    result = await services._handle_get_attachment_url(_attachment_hass(True), call)
+    assert result["path"] == f"/api/vklass/file/entry1/{GUID}.pdf?authSig=test"
+    # No external URL configured in the test: the path is the link
+    assert result["url"] == result["path"]
+    assert "expires" in result
+
+
+async def test_attachment_url_for_unknown_files_is_refused():
+    for media_id in (
+        f"media-source://vklass/entry1/{GUID}.pdf",
+        f"media-source://vklass/other/{GUID}.pdf",
+        "media-source://media_source/local/secret.pdf",
+    ):
+        call = SimpleNamespace(data={"media_content_id": media_id, "expires": 30})
+        try:
+            await services._handle_get_attachment_url(_attachment_hass(False), call)
+        except HomeAssistantError as err:
+            assert err.translation_key == "attachment_not_found"
+        else:
+            raise AssertionError(media_id)
+
+
+# ── assignment pages ─────────────────────────────────────────────────────────
+class _DetailsClient:
+    def __init__(self, missing: set[int] | None = None) -> None:
+        self.read: list[str] = []
+        self.missing = missing or set()
+
+    async def get_assignment_details(self, url):
+        self.read.append(url)
+        if int(url.rsplit("/", 1)[1]) in self.missing:
+            raise api.VklassNotAvailableError("403")
+        return {
+            "kind": "Prov",
+            "subject": "Matematik",
+            "assessment": "Ingen bedömning",
+            "files": [
+                {"name": "Glosor.pdf", "url": f"https://files.vklass.se/{GUID}.pdf"}
+            ],
+        }
+
+
+def _assignments(count: int):
+    from datetime import date
+
+    today = date.today().isoformat()
+    return [
+        {
+            "id": n,
+            "title": f"Assignment {n}",
+            "category": "assignment",
+            "cancelled": False,
+            "start": f"{today}T00:00:00",
+            "url": f"https://custodian.vklass.se/Calendar/Assignment/{n}",
+        }
+        for n in range(count)
+    ]
+
+
+async def test_assignment_pages_read_once_and_a_few_per_refresh():
+    from datetime import date
+
+    coordinator = _bare_coordinator()
+    coordinator.client = _DetailsClient(missing={1})
+    coordinator._assignment_details = {}
+    events = _assignments(7)
+    children = {"1": models.ChildData(id=1, name="Alex", calendar_events=events)}
+
+    await coordinator._async_assignment_details(children, date.today())
+    limit = coordinator_module.ASSIGNMENT_DETAILS_PER_REFRESH
+    assert len(coordinator.client.read) == limit
+    first = events[0]
+    assert first["assessment"] == "Ingen bedömning"
+    assert (first["kind"], first["subject"]) == ("Prov", "Matematik")
+    assert first["files"][0]["media_content_id"].startswith(
+        "media-source://vklass/entry1/"
+    )
+    # A page the account cannot open is remembered as empty, not read again
+    assert events[1]["files"] == []
+
+    # Next refresh: only the rest
+    await coordinator._async_assignment_details(children, date.today())
+    assert len(coordinator.client.read) == 7
+    await coordinator._async_assignment_details(children, date.today())
+    assert len(coordinator.client.read) == 7
+
+    # Assignments that are gone are forgotten
+    children["1"].calendar_events = events[:2]
+    await coordinator._async_assignment_details(children, date.today())
+    assert set(coordinator.assignment_details) == {0, 1}
+
+
+# ── calendar view ────────────────────────────────────────────────────────────
+class _CalendarClient:
+    def __init__(self) -> None:
+        self.requests = 0
+
+    async def get_calendar(self, student_id, start=None, end=None):
+        self.requests += 1
+        return [{"title": "Fetched", "start": "2026-01-05T08:00:00", "end": None}]
+
+
+def _calendar_coordinator():
+    from datetime import datetime
+
+    coordinator = _bare_coordinator()
+    coordinator.client = _CalendarClient()
+    midnight = (
+        datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+    )
+    coordinator._calendar_windows = {111: (midnight, midnight + timedelta(days=14))}
+    coordinator._calendar_ranges = {}
+    tomorrow = (midnight + timedelta(days=1)).replace(tzinfo=None)
+    coordinator.data = models.VklassData(
+        children={
+            "1": models.ChildData(
+                id=111,
+                name="Alex",
+                calendar_events=[
+                    {
+                        "title": "Math",
+                        "start": tomorrow.replace(hour=8).isoformat(),
+                        "end": tomorrow.replace(hour=9).isoformat(),
+                    },
+                    {
+                        "title": "Later",
+                        "start": (tomorrow + timedelta(days=5)).isoformat(),
+                        "end": None,
+                    },
+                ],
+            )
+        },
+        news=[],
+        news_summary=models.NewsSummary(count=0, articles=[], latest_text=""),
+        scoreboard={},
+    )
+    return coordinator, midnight
+
+
+async def test_calendar_view_inside_the_window_makes_no_request():
+    coordinator, midnight = _calendar_coordinator()
+    events = await coordinator.async_get_calendar_events(
+        111, midnight + timedelta(days=1), midnight + timedelta(days=2)
+    )
+    assert [e["title"] for e in events] == ["Math"]
+    assert coordinator.client.requests == 0
+
+
+async def test_calendar_view_outside_the_window_is_fetched_once():
+    coordinator, midnight = _calendar_coordinator()
+    start, end = midnight - timedelta(days=7), midnight + timedelta(days=28)
+    first = await coordinator.async_get_calendar_events(111, start, end)
+    again = await coordinator.async_get_calendar_events(111, start, end)
+    assert first == again
+    assert coordinator.client.requests == 1
+    # Another child, or another range, is its own request
+    await coordinator.async_get_calendar_events(222, start, end)
+    assert coordinator.client.requests == 2
+
+
+async def test_full_refresh_fetches_the_calendar_from_monday():
+    from datetime import datetime
+
+    calls = []
+
+    class _Client:
+        async def get_calendar(self, student_id, start=None, end=None):
+            calls.append((start, end))
+            return []
+
+    coordinator = _bare_coordinator()
+    coordinator.client = _Client()
+    coordinator._calendar_windows = {}
+    coordinator._calendar_ranges = {}
+    # Only the calendar part of a full refresh is exercised here
+    now = datetime.now().astimezone()
+    window = coordinator_module.calendar_window(now)
+    assert window[0].weekday() == 0
+    assert window[0] <= now.replace(hour=0, minute=0, second=0, microsecond=0)
+    assert (
+        window[1] - now.replace(hour=0, minute=0, second=0, microsecond=0)
+    ).days == 14
+
+
+async def test_reported_absences_show_in_the_calendar_view():
+    coordinator, midnight = _calendar_coordinator()
+    summaries = importlib.import_module(f"{PKG}.summaries")
+    tomorrow = (midnight + timedelta(days=1)).replace(tzinfo=None)
+    report = {
+        "id": 5,
+        "start": tomorrow.replace(hour=6, minute=16).isoformat(),
+        "end": tomorrow.replace(hour=23, minute=59).isoformat(),
+        "type": "VALID",
+        "created": None,
+        "created_by": "Test Guardian",
+    }
+    child = coordinator.data.children["1"]
+    child.absence_events = summaries.absence_calendar_items([report])
+    events = await coordinator.async_get_calendar_events(
+        111, midnight + timedelta(days=1), midnight + timedelta(days=2)
+    )
+    absence = [e for e in events if e.get("category") == "absence"]
+    assert len(absence) == 1
+    assert absence[0]["title"] == "Frånvaro"
+    # No names of who reported it
+    assert "Test Guardian" not in repr(absence)
+    assert coordinator.client.requests == 0
