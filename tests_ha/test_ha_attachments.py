@@ -63,14 +63,14 @@ async def test_attachment_resolves_to_a_local_file_downloaded_once(
     resolved = await media_source.async_resolve_media(hass, media_id, None)
     # AI Task needs a local file
     assert resolved.path is not None
-    assert resolved.path.read_bytes() == b"%PDF-test"
+    assert resolved.path.read_bytes() == b"%PDF-test\n%%EOF"
     assert resolved.mime_type == "application/pdf"
 
     # The view serves the cached file, without downloading it again
     client = await hass_client()
     response = await client.get(resolved.url)
     assert response.status == 200
-    assert await response.read() == b"%PDF-test"
+    assert await response.read() == b"%PDF-test\n%%EOF"
     assert fake_client.calls.count("download") == 1
 
 
@@ -134,7 +134,7 @@ async def test_attachment_url_service_gives_a_signed_link(
     # Opens without signing in, and downloads the file then
     response = await client.get(result["path"])
     assert response.status == 200
-    assert await response.read() == b"%PDF-test"
+    assert await response.read() == b"%PDF-test\n%%EOF"
     # Without the signature it is refused
     response = await client.get(result["path"].split("?")[0])
     assert response.status == 401

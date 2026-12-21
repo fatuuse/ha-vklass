@@ -501,3 +501,15 @@ def test_missing_leave_data_is_an_error():
     except api.VklassConnectionError:
         return
     raise AssertionError("expected VklassConnectionError")
+
+
+def test_news_picture_name_has_no_double_space():
+    """Titles can end with a space ("Tack för hösttermin! ")."""
+    entry = api._news_entry(
+        {
+            "id": 1,
+            "title": "Thanks! ",
+            "imagePath": "https://files.vklass.se/E26DF6C5-CD26-4A1B-9C2D-D8DA0BB012A4.gif",
+        }
+    )
+    assert entry["files"][0]["name"] == "Thanks! (bild).gif"

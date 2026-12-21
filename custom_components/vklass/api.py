@@ -49,7 +49,7 @@ from .const import (
     SCOREBOARD_URL,
     USER_AGENT,
 )
-from .filetypes import content_problem
+from .filetypes import content_problem, incomplete
 from .models import (
     AbsenceReport,
     AbsenceReportResult,
@@ -140,6 +140,10 @@ class VklassNotAvailableError(VklassConnectionError):
 
 class VklassFileTooLargeError(VklassConnectionError):
     """An attachment is larger than the integration downloads."""
+
+
+class VklassIncompleteFileError(VklassConnectionError):
+    """An attachment arrived cut off. It is not saved, and can be tried again later."""
 
 
 class VklassNoChildrenError(VklassConnectionError):
@@ -731,9 +735,12 @@ class VklassClient:
     async def download_file(self, url: str, max_bytes: int) -> bytes:
         """Download an attachment from files.vklass.se with the session.
 
-        Without a session Vklass answers HTTP 403 for files too. With a password the client signs in
-        once and tries again. A file that is still refused raises VklassNotAvailableError: a removed
-        file must never ask for re-authentication. The client's lock is only held to sign in.
+        The request looks like the browser's: the Vklass session cookies (also those the cookie
+        jar keeps for custodian.vklass.se only) and a Referer from a Vklass page. A redirect, 401
+        or a sign-in page instead of the file means the session is gone: with a password the client
+        signs in once and tries again, but never waits for the sign-in pacing. HTTP 403 is the
+        file being refused: no new sign-in. A refused file raises VklassNotAvailableError and
+        never asks for re-authentication. The client's lock is only held to sign in.
         """
         if not is_file_url(url):
             _LOGGER.debug(
@@ -745,12 +752,16 @@ class VklassClient:
         started = time.monotonic()
         problem: str | None = None
         for attempt in range(2):
+            cookies = self._file_cookies(url)
+            sent = sorted(self._jar_names(url) | set(cookies))
+            new_cookies: list[str] = []
             try:
                 async with self._session.get(
                     url,
                     allow_redirects=False,
                     timeout=self._timeout,
                     headers=FILE_HEADERS,
+                    cookies=cookies,
                 ) as resp:
                     status = resp.status
                     if status == 200:
@@ -758,21 +769,42 @@ class VklassClient:
                         problem = content_problem(
                             ext, resp.headers.get("Content-Type"), content
                         )
+                        if problem is None and incomplete(ext, content):
+                            _LOGGER.debug(
+                                "Attachment %s: the PDF has no end marker, not saved",
+                                key,
+                            )
+                            raise VklassIncompleteFileError("The PDF is cut off")
                         if problem is None:
                             return content
-                        # Most likely a sign-in or error page: treated like a refusal
+                        # Most likely a sign-in or error page: treated like a lost session
                         _LOGGER.debug("Attachment %s: %s, not saved", key, problem)
+                    else:
+                        new_cookies = sorted(m.key for m in resp.cookies.values())
+                        _LOGGER.debug(
+                            "Attachment %s: HTTP %s from %s (cookies sent: %s; set: %s)",
+                            key,
+                            status,
+                            resp.headers.get("Server", "?"),
+                            ", ".join(sent) or "none",
+                            ", ".join(new_cookies) or "none",
+                        )
             except aiohttp.ClientError as err:
                 _LOGGER.debug("Attachment %s: connection failed: %s", key, err)
                 raise VklassConnectionError(str(err)) from err
+            if attempt == 0 and status == 403 and set(new_cookies) - set(sent):
+                # The file server set a client cookie (bbn_client_id) on the refusal. The browser
+                # always has it: try once more with it, no sign-in needed.
+                _LOGGER.debug("Attachment %s: trying again with the new cookie", key)
+                continue
             if (
                 attempt == 0
-                and (status in (302, 401, 403) or problem is not None)
+                and (status in (301, 302, 303, 401) or problem is not None)
                 and self._cookie is None
-                and time.monotonic() - self._last_login >= 30
+                and time.monotonic() - self._last_login >= LOGIN_MIN_GAP.total_seconds()
             ):
                 _LOGGER.debug(
-                    "Attachment %s: refused (HTTP %s), signing in again", key, status
+                    "Attachment %s: the session seems gone, signing in again", key
                 )
                 async with self._lock:
                     await self._login()
@@ -782,6 +814,19 @@ class VklassClient:
             raise VklassNotAvailableError(f"File {problem}")
         _LOGGER.debug("Attachment %s: not available (HTTP %s)", key, status)
         raise VklassNotAvailableError(f"File returned HTTP {status}")
+
+    def _jar_names(self, url: str) -> set[str]:
+        return set(self._session.cookie_jar.filter_cookies(yarl.URL(url)).keys())
+
+    def _file_cookies(self, url: str) -> dict[str, str]:
+        """Session cookies kept for custodian.vklass.se that the jar would not send to files.
+
+        A browser sends the session cookies to files.vklass.se. A cookie set without a domain is
+        kept for its host only, so it is added here.
+        """
+        sent = self._jar_names(url)
+        site = self._session.cookie_jar.filter_cookies(yarl.URL(BASE_URL))
+        return {name: morsel.value for name, morsel in site.items() if name not in sent}
 
     @staticmethod
     async def _read_file(
@@ -805,6 +850,17 @@ class VklassClient:
                     max_bytes,
                 )
                 raise VklassFileTooLargeError(f"Over {max_bytes} bytes")
+        # Content-Length counts the bytes sent, so it only compares when nothing was compressed
+        expected = resp.content_length
+        encoding = resp.headers.get("Content-Encoding", "identity").lower()
+        if expected is not None and encoding == "identity" and len(content) != expected:
+            _LOGGER.debug(
+                "Attachment %s: got %d of %d bytes, not saved",
+                key,
+                len(content),
+                expected,
+            )
+            raise VklassIncompleteFileError(f"Got {len(content)} of {expected} bytes")
         _LOGGER.debug(
             "Attachment %s: downloaded %d bytes in %.1f s",
             key,

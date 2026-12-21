@@ -144,7 +144,7 @@ class FakeVklassClient:
 
     async def download_file(self, url: str, max_bytes: int) -> bytes:
         self.calls.append("download")
-        return b"%PDF-test"
+        return b"%PDF-test\n%%EOF"
 
     async def get_news(self) -> list[dict[str, Any]]:
         self.calls.append("news")

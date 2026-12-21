@@ -9,6 +9,7 @@ import asyncio
 from collections.abc import Callable
 from types import MappingProxyType, SimpleNamespace, TracebackType
 from typing import Any, Self
+from urllib.parse import urlparse
 
 
 class FakeResp:
@@ -25,6 +26,7 @@ class FakeResp:
         self._text = text
         self._body = body if body is not None else text.encode()
         self.headers = headers or {}
+        self.cookies: dict[str, Any] = {}
         self.content_length: int | None = None
         self.content = SimpleNamespace(iter_chunked=self._iter_chunked)
 
@@ -56,6 +58,8 @@ class FakeCookieJar:
     def __init__(self) -> None:
         self.cleared = False
         self._cookies: dict[str, str] = {}
+        # Cookies kept for one host only (set without a domain), by name
+        self.host_only: dict[str, str] = {}
 
     def clear(self) -> None:
         self.cleared = True
@@ -67,8 +71,14 @@ class FakeCookieJar:
             self._cookies[name] = morsel.value if hasattr(morsel, "value") else morsel
 
     def filter_cookies(self, url: Any = None) -> dict[str, SimpleNamespace]:
+        # yarl.URL has .host. The offline stub of yarl only keeps the text.
+        host = getattr(url, "host", None)
+        if host is None and url is not None:
+            host = urlparse(str(getattr(url, "u", url))).hostname
         return {
-            name: SimpleNamespace(value=value) for name, value in self._cookies.items()
+            name: SimpleNamespace(value=value)
+            for name, value in self._cookies.items()
+            if host is None or self.host_only.get(name, host) == host
         }
 
 

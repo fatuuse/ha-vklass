@@ -26,6 +26,7 @@ from _fakeaio import FakeResp, FakeSession
 
 GUID = "ded21ca3-709f-42f7-9373-6c5dc15ad576"
 URL = f"https://files.vklass.se/{GUID.upper()}.pdf"
+PDF = b"%PDF-1.7\n...\n%%EOF\n"
 
 
 def test_file_ref_accepts_only_vklass_file_links() -> None:
@@ -85,7 +86,7 @@ def test_old_links_are_forgotten(tmp_path: pathlib.Path) -> None:
     assert cache.lookup(ref.key) is None
 
 
-def _session(statuses: list[int], body: bytes = b"%PDF") -> FakeSession:
+def _session(statuses: list[int], body: bytes = b"%PDF\n%%EOF") -> FakeSession:
     replies = iter(statuses)
     return FakeSession(
         lambda method, url, **kw: FakeResp(status=next(replies), body=body)
@@ -95,7 +96,7 @@ def _session(statuses: list[int], body: bytes = b"%PDF") -> FakeSession:
 async def test_download_with_cookie() -> None:
     session = _session([200])
     client = api.VklassClient(session, cookie="test-cookie")  # type: ignore[arg-type]
-    assert await client.download_file(URL, 1000) == b"%PDF"
+    assert await client.download_file(URL, 1000) == b"%PDF\n%%EOF"
     assert session.calls[0]["allow_redirects"] is False
     # Without a Referer from a Vklass page, files.vklass.se answers HTTP 403
     assert session.calls[0]["headers"]["Referer"] == "https://custodian.vklass.se/"
@@ -285,18 +286,45 @@ def _password_client(session: FakeSession) -> tuple[object, list[int]]:
     return client, logins
 
 
-async def test_refused_file_signs_in_again_once_with_a_password() -> None:
-    session = _replies((403, b"", None), (200, b"%PDF-1.7", "application/pdf"))
+async def test_lost_session_signs_in_again_once_with_a_password() -> None:
+    session = _replies((302, b"", None), (200, PDF, "application/pdf"))
     client, logins = _password_client(session)
-    assert await client.download_file(URL, 1000) == b"%PDF-1.7"
+    assert await client.download_file(URL, 1000) == PDF
     assert logins == [1]
 
 
 async def test_still_refused_after_sign_in_is_not_available() -> None:
-    client, logins = _password_client(_replies((403, b"", None), (403, b"", None)))
+    client, logins = _password_client(_replies((302, b"", None), (403, b"", None)))
     with pytest.raises(api.VklassNotAvailableError):
         await client.download_file(URL, 1000)
     assert logins == [1]
+
+
+async def test_refused_file_does_not_sign_in_again() -> None:
+    """HTTP 403 is the file being refused: a new sign-in would not help, and costs pacing."""
+    client, logins = _password_client(_replies((403, b"", None)))
+    with pytest.raises(api.VklassNotAvailableError):
+        await client.download_file(URL, 1000)
+    assert logins == []
+
+
+async def test_no_sign_in_soon_after_the_last_one() -> None:
+    """The download never waits for the sign-in pacing."""
+    client, logins = _password_client(_replies((302, b"", None)))
+    client._last_login = time.monotonic()
+    with pytest.raises(api.VklassNotAvailableError):
+        await client.download_file(URL, 1000)
+    assert logins == []
+
+
+async def test_session_cookies_of_the_site_are_sent_to_files() -> None:
+    """A cookie kept for custodian.vklass.se only is sent to files.vklass.se too, like a browser."""
+    session = _replies((200, PDF, "application/pdf"))
+    client = api.VklassClient(session, "test-user", "test-pass")  # type: ignore[arg-type]
+    session.cookie_jar.update_cookies({"se.vklass.authentication": "secret"})
+    session.cookie_jar.host_only["se.vklass.authentication"] = "custodian.vklass.se"
+    await client.download_file(URL, 1000)
+    assert session.calls[0]["cookies"] == {"se.vklass.authentication": "secret"}
 
 
 async def test_html_page_answered_with_200_is_not_saved() -> None:
@@ -311,10 +339,10 @@ async def test_html_page_answered_with_200_is_not_saved() -> None:
 async def test_html_page_with_a_password_signs_in_and_tries_again() -> None:
     session = _replies(
         (200, b"<html>Sign in</html>", "text/html"),
-        (200, b"%PDF-1.7", "application/pdf"),
+        (200, PDF, "application/pdf"),
     )
     client, logins = _password_client(session)
-    assert await client.download_file(URL, 100_000) == b"%PDF-1.7"
+    assert await client.download_file(URL, 100_000) == PDF
     assert logins == [1]
 
 
@@ -490,3 +518,63 @@ def test_bound_string_is_fast_on_long_runs_of_backslashes() -> None:
         == "Ingen bedömning"
     )
     assert pages._bound_string("'it\\'s'") == "it's"
+
+
+async def test_refusal_that_sets_a_client_cookie_is_tried_again() -> None:
+    """files.vklass.se may set bbn_client_id on a refusal: the next request carries it."""
+    replies = iter(
+        [
+            FakeResp(status=403, body=b""),
+            FakeResp(
+                status=200,
+                body=PDF,
+                headers={"Content-Type": "application/pdf"},
+            ),
+        ]
+    )
+    first = True
+
+    def respond(method, url, **kw):
+        nonlocal first
+        resp = next(replies)
+        if first:
+            resp.cookies = {"bbn_client_id": types.SimpleNamespace(key="bbn_client_id")}
+            first = False
+        return resp
+
+    session = FakeSession(respond)
+    client, logins = _password_client(session)
+    assert await client.download_file(URL, 1000) == PDF
+    assert logins == []
+    assert len(session.calls) == 2
+
+
+async def test_cut_off_downloads_are_not_saved() -> None:
+    """A PDF without its end marker, or fewer bytes than Content-Length, is not kept."""
+    client = api.VklassClient(  # type: ignore[arg-type]
+        _replies((200, b"%PDF-1.7\nhalf a file", "application/pdf")), cookie="c"
+    )
+    with pytest.raises(api.VklassIncompleteFileError):
+        await client.download_file(URL, 100_000)
+
+    resp = FakeResp(status=200, body=PDF, headers={"Content-Type": "application/pdf"})
+    resp.content_length = len(PDF) + 100
+    client = api.VklassClient(FakeSession(lambda m, u, **kw: resp), cookie="c")  # type: ignore[arg-type]
+    with pytest.raises(api.VklassIncompleteFileError):
+        await client.download_file(URL, 100_000)
+
+    # A compressed answer counts other bytes: not compared
+    resp = FakeResp(
+        status=200,
+        body=PDF,
+        headers={"Content-Type": "application/pdf", "Content-Encoding": "gzip"},
+    )
+    resp.content_length = 10
+    client = api.VklassClient(FakeSession(lambda m, u, **kw: resp), cookie="c")  # type: ignore[arg-type]
+    assert await client.download_file(URL, 100_000) == PDF
+
+
+def test_pdf_end_marker() -> None:
+    assert filetypes.incomplete("pdf", b"%PDF-1.7 half")
+    assert not filetypes.incomplete("pdf", b"%PDF-1.7 ... %%EOF\r\n")
+    assert not filetypes.incomplete("png", b"\x89PNG")
