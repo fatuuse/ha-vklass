@@ -246,7 +246,12 @@ def input_value(page: str, element_id: str) -> str | None:
 _ASSESSMENT_LABEL: Final = re.compile(r"bed\u00f6mning", re.IGNORECASE)
 
 
-_BOUND_LITERAL: Final = re.compile(r"""^\s*(['"])((?:\\.|(?!\1).)*)\1""")
+# A quoted string at the start. Inside it, a character is either an escape (backslash and the
+# next character) or anything but the quote and a backslash: the two never overlap, so the
+# pattern runs in linear time (no backtracking on long runs of backslashes).
+_BOUND_LITERAL: Final = re.compile(
+    r"""^\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")"""
+)
 
 
 def _bound_string(value: str) -> str | None:
@@ -257,7 +262,8 @@ def _bound_string(value: str) -> str | None:
     match = _BOUND_LITERAL.match(value)
     if match is None:
         return None
-    return match.group(2).replace("\\'", "'").strip() or None
+    literal = match.group(1) if match.group(1) is not None else match.group(2)
+    return literal.replace("\\'", "'").strip() or None
 
 
 def assignment_details(page: str) -> AssignmentDetails:
