@@ -750,7 +750,7 @@ class VklassClient:
                     url,
                     allow_redirects=False,
                     timeout=self._timeout,
-                    headers={"User-Agent": USER_AGENT},
+                    headers=FILE_HEADERS,
                 ) as resp:
                     status = resp.status
                     if status == 200:
@@ -1321,6 +1321,17 @@ FILE_URL_RE: Final = re.compile(
 )
 
 
+# files.vklass.se answers HTTP 403 to a request that does not come from a Vklass page: the
+# browser sends this Referer (and the session cookies, which the client's cookie jar sends too).
+FILE_HEADERS: Final = {
+    "User-Agent": USER_AGENT,
+    "Referer": f"{BASE_URL}/",
+    "Accept": "*/*",
+    "Sec-Fetch-Site": "same-site",
+    "Sec-Fetch-Mode": "no-cors",
+}
+
+
 def is_file_url(url: str) -> bool:
     return FILE_URL_RE.match(url) is not None
 
@@ -1412,7 +1423,7 @@ def _news_entry(article: dict[str, Any]) -> NewsItem:
         ext = image.rsplit(".", 1)[-1] if "." in image.rsplit("/", 1)[-1] else "png"
         files.append(
             {
-                "name": f"{article.get('title') or 'Bild'} (bild).{ext}".strip(),
+                "name": f"{(article.get('title') or 'Bild').strip()} (bild).{ext}",
                 "url": urljoin(BASE_URL + "/", image),
             }
         )
