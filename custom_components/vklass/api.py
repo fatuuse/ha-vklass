@@ -161,6 +161,7 @@ class VklassClient:
         *,
         paced: bool = True,
         executor: Executor | None = None,
+        file_session: aiohttp.ClientSession | None = None,
     ) -> None:
         """Use username and password, or a Vklass session cookie. Never both.
 
@@ -171,6 +172,9 @@ class VklassClient:
         not held back by the pacing of background sign-ins.
         executor runs the HTML parsing outside the event loop. Home Assistant passes
         hass.async_add_executor_job. Without one, the loop's default executor is used.
+        file_session downloads attachments. It should have no cookie jar of its own
+        (aiohttp.DummyCookieJar): files.vklass.se refuses a request carrying the other Vklass
+        cookies, so only the session cookie is sent. Without one, session is used.
         """
         self._paced = paced
         self._executor = executor
@@ -179,6 +183,7 @@ class VklassClient:
         self._cookie = cookie
         self._on_cookie_update = on_cookie_update
         self._session = session
+        self._file_session = file_session if file_session is not None else session
         self._timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)
         self._lock = asyncio.Lock()
         self._authenticated = False
@@ -187,11 +192,6 @@ class VklassClient:
         self._last_login = float("-inf")
         # Sign-in redirect not followed yet. Followed only if the next request is refused.
         self._pending_redirect: str | None = None
-        # The last sign-in redirect, kept: a file may need what it sets (see download_file)
-        self._signin_redirect: str | None = None
-        self._signin_redirect_followed = False
-        # When following the sign-in redirect last failed to give the file cookie
-        self._file_cookie_failed_at = float("-inf")
         if cookie is not None:
             morsel: SimpleCookie = SimpleCookie()
             morsel[COOKIE_NAME] = cookie
@@ -297,8 +297,6 @@ class VklassClient:
             self._pending_redirect = (
                 urljoin(LOGIN_SIGNIN, location) if location else None
             )
-            self._signin_redirect = self._pending_redirect
-            self._signin_redirect_followed = False
             self._authenticated = True
             self._last_login = time.monotonic()
             _LAST_GOOD_LOGIN[user_key] = self._last_login
@@ -354,7 +352,6 @@ class VklassClient:
         self._pending_redirect = None
         if target is None:
             return
-        self._signin_redirect_followed = True
         try:
             followed = await self._fetch_raw("GET", target, allow_redirects=True)
         except aiohttp.ClientError as err:
@@ -743,8 +740,8 @@ class VklassClient:
     async def download_file(self, url: str, max_bytes: int) -> bytes:
         """Download an attachment from files.vklass.se with the session.
 
-        The request looks like the browser's: the Vklass session cookies (also those the cookie
-        jar keeps for custodian.vklass.se only) and a Referer from a Vklass page. A redirect, 401
+        Only the session cookie is sent (through file_session, which keeps no cookies) with a
+        Referer from a Vklass page: the file server refuses the other cookies. A redirect, 401
         or a sign-in page instead of the file means the session is gone: with a password the client
         signs in once and tries again, but never waits for the sign-in pacing. HTTP 403 is the
         file being refused: no new sign-in. A refused file raises VklassNotAvailableError and
@@ -759,18 +756,17 @@ class VklassClient:
         ext = url.rsplit(".", 1)[-1].lower()
         started = time.monotonic()
         problem: str | None = None
-        await self._ensure_file_cookie(key, url)
         for attempt in range(2):
-            cookies = self._file_cookies(url)
-            sent = sorted(self._jar_names(url) | set(cookies))
-            new_cookies: list[str] = []
+            session_cookie = self._session_cookie()
+            headers = dict(FILE_HEADERS)
+            if session_cookie is not None:
+                headers["Cookie"] = f"{COOKIE_NAME}={session_cookie}"
             try:
-                async with self._session.get(
+                async with self._file_session.get(
                     url,
                     allow_redirects=False,
                     timeout=self._timeout,
-                    headers=FILE_HEADERS,
-                    cookies=cookies,
+                    headers=headers,
                 ) as resp:
                     status = resp.status
                     if status == 200:
@@ -789,23 +785,16 @@ class VklassClient:
                         # Most likely a sign-in or error page: treated like a lost session
                         _LOGGER.debug("Attachment %s: %s, not saved", key, problem)
                     else:
-                        new_cookies = sorted(m.key for m in resp.cookies.values())
                         _LOGGER.debug(
-                            "Attachment %s: HTTP %s from %s (cookies sent: %s; set: %s)",
+                            "Attachment %s: HTTP %s from %s (session cookie %s)",
                             key,
                             status,
                             resp.headers.get("Server", "?"),
-                            ", ".join(sent) or "none",
-                            ", ".join(new_cookies) or "none",
+                            "sent" if session_cookie is not None else "missing",
                         )
             except aiohttp.ClientError as err:
                 _LOGGER.debug("Attachment %s: connection failed: %s", key, err)
                 raise VklassConnectionError(str(err)) from err
-            if attempt == 0 and status == 403 and set(new_cookies) - set(sent):
-                # The file server set a client cookie (bbn_client_id) on the refusal. The browser
-                # always has it: try once more with it, no sign-in needed.
-                _LOGGER.debug("Attachment %s: trying again with the new cookie", key)
-                continue
             if (
                 attempt == 0
                 and (status in (301, 302, 303, 401) or problem is not None)
@@ -824,85 +813,12 @@ class VklassClient:
         _LOGGER.debug("Attachment %s: not available (HTTP %s)", key, status)
         raise VklassNotAvailableError(f"File returned HTTP {status}")
 
-    async def _ensure_file_cookie(self, key: str, url: str) -> None:
-        """Get the cookie files.vklass.se needs (vhvklass.ASPXAUTH) before a download.
-
-        The sign-in redirect (auth.vklass.se/process) sets it for .vklass.se, valid about two
-        hours. The pages on custodian work without it, so the redirect is otherwise skipped.
-        Without the cookie the file server answers HTTP 403. Gone (expired): sign in again,
-        but only with a password and never within the sign-in pacing gap.
-        """
-        if self._cookie is not None or FILE_AUTH_COOKIE in self._jar_names(url):
-            return
-        async with self._lock:
-            if FILE_AUTH_COOKIE in self._jar_names(url):
-                return
-            if self._signin_redirect is None or self._signin_redirect_followed:
-                now = time.monotonic()
-                if (
-                    now - self._file_cookie_failed_at
-                    < FILE_COOKIE_RETRY.total_seconds()
-                ):
-                    _LOGGER.debug(
-                        "Attachment %s: no file cookie, the last try failed recently",
-                        key,
-                    )
-                    return
-                if now - self._last_login < LOGIN_MIN_GAP.total_seconds():
-                    _LOGGER.debug(
-                        "Attachment %s: no file cookie, signed in moments ago", key
-                    )
-                    return
-                _LOGGER.debug("Attachment %s: the file cookie is gone, signing in", key)
-                await self._login()
-            await self._follow_signin_redirect(key)
-
-    async def _follow_signin_redirect(self, key: str) -> None:
-        """Follow the last sign-in redirect (auth.vklass.se/process). The caller holds the lock.
-
-        Sent like the browser's navigation: the bot protection refuses it otherwise. Only the
-        first hop is needed, it sets the file cookie; where it then points is not fetched.
-        """
-        target = self._signin_redirect
-        self._signin_redirect_followed = True
-        self._pending_redirect = None
-        if target is None:
-            return
-        sent = sorted(self._jar_names(target))
-        try:
-            resp = await self._fetch_raw(
-                "GET", target, allow_redirects=False, headers=SIGNIN_REDIRECT_HEADERS
-            )
-        except aiohttp.ClientError as err:
-            _LOGGER.debug("Attachment %s: the sign-in redirect failed: %s", key, err)
-            self._file_cookie_failed_at = time.monotonic()
-            return
-        got = FILE_AUTH_COOKIE in self._jar_names(FILE_HOST_URL)
-        if not got:
-            self._file_cookie_failed_at = time.monotonic()
-        _LOGGER.debug(
-            "Attachment %s: sign-in redirect gave HTTP %s from %s, file cookie %s "
-            "(cookies sent: %s; set: %s)",
-            key,
-            resp.status,
-            resp.headers.get("Server", "?"),
-            "set" if got else "missing",
-            ", ".join(sent) or "none",
-            ", ".join(sorted(m.key for m in resp.cookies.values())) or "none",
+    def _session_cookie(self) -> str | None:
+        """The Vklass session cookie's value, the only cookie files.vklass.se is sent."""
+        morsel = self._session.cookie_jar.filter_cookies(yarl.URL(BASE_URL)).get(
+            COOKIE_NAME
         )
-
-    def _jar_names(self, url: str) -> set[str]:
-        return set(self._session.cookie_jar.filter_cookies(yarl.URL(url)).keys())
-
-    def _file_cookies(self, url: str) -> dict[str, str]:
-        """Session cookies kept for custodian.vklass.se that the jar would not send to files.
-
-        A browser sends the session cookies to files.vklass.se. A cookie set without a domain is
-        kept for its host only, so it is added here.
-        """
-        sent = self._jar_names(url)
-        site = self._session.cookie_jar.filter_cookies(yarl.URL(BASE_URL))
-        return {name: morsel.value for name, morsel in site.items() if name not in sent}
+        return morsel.value if morsel is not None else None
 
     @staticmethod
     async def _read_file(
@@ -1402,6 +1318,7 @@ def client_for_data(
     data: Mapping[str, Any],
     on_cookie_update: Callable[[str], None] | None = None,
     executor: Executor | None = None,
+    file_session: aiohttp.ClientSession | None = None,
 ) -> VklassClient:
     """Build a client from config entry data, using either a cookie or username and password."""
     if data.get(CONF_AUTH_METHOD) == AUTH_COOKIE:
@@ -1410,9 +1327,14 @@ def client_for_data(
             cookie=data[DATA_COOKIE],
             on_cookie_update=on_cookie_update,
             executor=executor,
+            file_session=file_session,
         )
     return VklassClient(
-        session, data[DATA_USERNAME], data[DATA_PASSWORD], executor=executor
+        session,
+        data[DATA_USERNAME],
+        data[DATA_PASSWORD],
+        executor=executor,
+        file_session=file_session,
     )
 
 
@@ -1453,8 +1375,8 @@ FILE_URL_RE: Final = re.compile(
 )
 
 
-# files.vklass.se answers HTTP 403 to a request that does not come from a Vklass page: the
-# browser sends this Referer (and the session cookies, which the client's cookie jar sends too).
+# Headers for files.vklass.se, like the browser's. It answers HTTP 403 when the request carries
+# the other Vklass cookies (verified with scripts/file_check.py): only the session cookie is sent.
 FILE_HEADERS: Final = {
     "User-Agent": USER_AGENT,
     "Referer": f"{BASE_URL}/",
@@ -1462,22 +1384,6 @@ FILE_HEADERS: Final = {
     "Sec-Fetch-Site": "same-site",
     "Sec-Fetch-Mode": "no-cors",
 }
-FILE_HOST_URL: Final = "https://files.vklass.se/"
-# The sign-in redirect is a page navigation in the browser. Sent the same way.
-SIGNIN_REDIRECT_HEADERS: Final = {
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "Accept-Language": "sv-SE,sv;q=0.8,en-US;q=0.5,en;q=0.3",
-    "Referer": "https://auth.vklass.se/",
-    "Upgrade-Insecure-Requests": "1",
-    "Sec-Fetch-Dest": "document",
-    "Sec-Fetch-Mode": "navigate",
-    "Sec-Fetch-Site": "same-origin",
-    "Sec-Fetch-User": "?1",
-}
-# After the sign-in redirect gave no file cookie, no new sign-in for files for this long
-FILE_COOKIE_RETRY: Final = timedelta(hours=1)
-# Set by the sign-in redirect for .vklass.se. files.vklass.se refuses a request without it.
-FILE_AUTH_COOKIE: Final = "vhvklass.ASPXAUTH"
 
 
 def is_file_url(url: str) -> bool:

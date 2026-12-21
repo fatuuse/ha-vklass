@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from datetime import date, datetime, timedelta
 from typing import Any
 
+import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
@@ -184,6 +185,10 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
             entry.data,
             on_cookie_update=self._on_cookie_update,
             executor=hass.async_add_executor_job,
+            # Attachments: no cookie jar, only the session cookie is sent (see download_file)
+            file_session=async_create_clientsession(
+                hass, cookie_jar=aiohttp.DummyCookieJar()
+            ),
         )
         # Attachments are downloaded on demand into Home Assistant's cache folder
         self.attachments = VklassAttachments(
