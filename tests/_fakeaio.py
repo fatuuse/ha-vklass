@@ -28,6 +28,8 @@ class FakeResp:
         self.headers = headers or {}
         self.cookies: dict[str, Any] = {}
         self.content_length: int | None = None
+        self.history: tuple[FakeResp, ...] = ()
+        self.url = SimpleNamespace(host="test.invalid")
         self.content = SimpleNamespace(iter_chunked=self._iter_chunked)
 
     async def _iter_chunked(self, size: int) -> Any:

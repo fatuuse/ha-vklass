@@ -273,8 +273,12 @@ def _replies(*replies: tuple[int, bytes, str | None]) -> FakeSession:
     return FakeSession(respond)
 
 
-def _password_client(session: FakeSession) -> tuple[object, list[int]]:
+def _password_client(
+    session: FakeSession, *, file_cookie: bool = True
+) -> tuple[object, list[int]]:
     client = api.VklassClient(session, "test-user", "test-pass")  # type: ignore[arg-type]
+    if file_cookie:
+        session.cookie_jar.update_cookies({api.FILE_AUTH_COOKIE: "test"})
     logins: list[int] = []
 
     async def login() -> None:
@@ -308,6 +312,64 @@ async def test_refused_file_does_not_sign_in_again() -> None:
     assert logins == []
 
 
+REDIRECT = "https://auth.vklass.se/process"
+
+
+def _signing_session(*file_replies: tuple[int, bytes, str | None]) -> FakeSession:
+    """The sign-in redirect sets the file cookie, like auth.vklass.se/process does."""
+    replies = iter(file_replies)
+    session: FakeSession
+
+    def respond(method, url, **kw):
+        if url == REDIRECT:
+            session.cookie_jar.update_cookies({api.FILE_AUTH_COOKIE: "test"})
+            return FakeResp(status=200, body=b"<html></html>")
+        status, body, content_type = next(replies)
+        headers = {"Content-Type": content_type} if content_type else {}
+        return FakeResp(status=status, body=body, headers=headers)
+
+    session = FakeSession(respond)
+    return session
+
+
+async def test_sign_in_redirect_gives_the_file_cookie_before_a_download() -> None:
+    """files.vklass.se needs vhvklass.ASPXAUTH, which only the sign-in redirect sets."""
+    session = _signing_session((200, PDF, "application/pdf"))
+    client, logins = _password_client(session, file_cookie=False)
+    client._signin_redirect = REDIRECT
+    client._pending_redirect = REDIRECT
+    assert await client.download_file(URL, 1000) == PDF
+    assert logins == []
+    assert [c["url"] for c in session.calls] == [REDIRECT, URL]
+    assert client._pending_redirect is None
+
+
+async def test_expired_file_cookie_signs_in_again() -> None:
+    session = _signing_session((200, PDF, "application/pdf"))
+    client, logins = _password_client(session, file_cookie=False)
+
+    async def login() -> None:
+        logins.append(1)
+        client._signin_redirect = REDIRECT
+        client._signin_redirect_followed = False
+
+    client._login = login
+    client._signin_redirect = REDIRECT
+    client._signin_redirect_followed = True
+    assert await client.download_file(URL, 1000) == PDF
+    assert logins == [1]
+
+
+async def test_no_file_cookie_and_signed_in_moments_ago_does_not_sign_in() -> None:
+    session = _signing_session((403, b"", None))
+    client, logins = _password_client(session, file_cookie=False)
+    client._signin_redirect_followed = True
+    client._last_login = time.monotonic()
+    with pytest.raises(api.VklassNotAvailableError):
+        await client.download_file(URL, 1000)
+    assert logins == []
+
+
 async def test_no_sign_in_soon_after_the_last_one() -> None:
     """The download never waits for the sign-in pacing."""
     client, logins = _password_client(_replies((302, b"", None)))
@@ -321,6 +383,7 @@ async def test_session_cookies_of_the_site_are_sent_to_files() -> None:
     """A cookie kept for custodian.vklass.se only is sent to files.vklass.se too, like a browser."""
     session = _replies((200, PDF, "application/pdf"))
     client = api.VklassClient(session, "test-user", "test-pass")  # type: ignore[arg-type]
+    session.cookie_jar.update_cookies({api.FILE_AUTH_COOKIE: "test"})
     session.cookie_jar.update_cookies({"se.vklass.authentication": "secret"})
     session.cookie_jar.host_only["se.vklass.authentication"] = "custodian.vklass.se"
     await client.download_file(URL, 1000)

@@ -187,6 +187,9 @@ class VklassClient:
         self._last_login = float("-inf")
         # Sign-in redirect not followed yet. Followed only if the next request is refused.
         self._pending_redirect: str | None = None
+        # The last sign-in redirect, kept: a file may need what it sets (see download_file)
+        self._signin_redirect: str | None = None
+        self._signin_redirect_followed = False
         if cookie is not None:
             morsel: SimpleCookie = SimpleCookie()
             morsel[COOKIE_NAME] = cookie
@@ -292,6 +295,8 @@ class VklassClient:
             self._pending_redirect = (
                 urljoin(LOGIN_SIGNIN, location) if location else None
             )
+            self._signin_redirect = self._pending_redirect
+            self._signin_redirect_followed = False
             self._authenticated = True
             self._last_login = time.monotonic()
             _LAST_GOOD_LOGIN[user_key] = self._last_login
@@ -347,6 +352,7 @@ class VklassClient:
         self._pending_redirect = None
         if target is None:
             return
+        self._signin_redirect_followed = True
         try:
             followed = await self._fetch_raw("GET", target, allow_redirects=True)
         except aiohttp.ClientError as err:
@@ -751,6 +757,7 @@ class VklassClient:
         ext = url.rsplit(".", 1)[-1].lower()
         started = time.monotonic()
         problem: str | None = None
+        await self._ensure_file_cookie(key, url)
         for attempt in range(2):
             cookies = self._file_cookies(url)
             sent = sorted(self._jar_names(url) | set(cookies))
@@ -814,6 +821,48 @@ class VklassClient:
             raise VklassNotAvailableError(f"File {problem}")
         _LOGGER.debug("Attachment %s: not available (HTTP %s)", key, status)
         raise VklassNotAvailableError(f"File returned HTTP {status}")
+
+    async def _ensure_file_cookie(self, key: str, url: str) -> None:
+        """Get the cookie files.vklass.se needs (vhvklass.ASPXAUTH) before a download.
+
+        The sign-in redirect (auth.vklass.se/process) sets it for .vklass.se, valid about two
+        hours. The pages on custodian work without it, so the redirect is otherwise skipped.
+        Without the cookie the file server answers HTTP 403. Gone (expired): sign in again,
+        but only with a password and never within the sign-in pacing gap.
+        """
+        if self._cookie is not None or FILE_AUTH_COOKIE in self._jar_names(url):
+            return
+        async with self._lock:
+            if FILE_AUTH_COOKIE in self._jar_names(url):
+                return
+            if self._signin_redirect is None or self._signin_redirect_followed:
+                if time.monotonic() - self._last_login < LOGIN_MIN_GAP.total_seconds():
+                    _LOGGER.debug(
+                        "Attachment %s: no file cookie, signed in moments ago", key
+                    )
+                    return
+                _LOGGER.debug("Attachment %s: the file cookie is gone, signing in", key)
+                await self._login()
+            await self._follow_signin_redirect(key)
+
+    async def _follow_signin_redirect(self, key: str) -> None:
+        """Follow the last sign-in redirect. The caller holds the lock."""
+        target = self._signin_redirect
+        self._signin_redirect_followed = True
+        self._pending_redirect = None
+        if target is None:
+            return
+        try:
+            followed = await self._fetch_raw("GET", target, allow_redirects=True)
+        except aiohttp.ClientError as err:
+            _LOGGER.debug("Attachment %s: the sign-in redirect failed: %s", key, err)
+            return
+        _LOGGER.debug(
+            "Attachment %s: followed the sign-in redirect (HTTP %s), file cookie %s",
+            key,
+            followed.status,
+            "set" if FILE_AUTH_COOKIE in self._jar_names(FILE_HOST_URL) else "missing",
+        )
 
     def _jar_names(self, url: str) -> set[str]:
         return set(self._session.cookie_jar.filter_cookies(yarl.URL(url)).keys())
@@ -1386,6 +1435,9 @@ FILE_HEADERS: Final = {
     "Sec-Fetch-Site": "same-site",
     "Sec-Fetch-Mode": "no-cors",
 }
+FILE_HOST_URL: Final = "https://files.vklass.se/"
+# Set by the sign-in redirect for .vklass.se. files.vklass.se refuses a request without it.
+FILE_AUTH_COOKIE: Final = "vhvklass.ASPXAUTH"
 
 
 def is_file_url(url: str) -> bool:
