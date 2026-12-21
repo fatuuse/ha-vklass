@@ -190,6 +190,8 @@ class VklassClient:
         # The last sign-in redirect, kept: a file may need what it sets (see download_file)
         self._signin_redirect: str | None = None
         self._signin_redirect_followed = False
+        # When following the sign-in redirect last failed to give the file cookie
+        self._file_cookie_failed_at = float("-inf")
         if cookie is not None:
             morsel: SimpleCookie = SimpleCookie()
             morsel[COOKIE_NAME] = cookie
@@ -836,7 +838,17 @@ class VklassClient:
             if FILE_AUTH_COOKIE in self._jar_names(url):
                 return
             if self._signin_redirect is None or self._signin_redirect_followed:
-                if time.monotonic() - self._last_login < LOGIN_MIN_GAP.total_seconds():
+                now = time.monotonic()
+                if (
+                    now - self._file_cookie_failed_at
+                    < FILE_COOKIE_RETRY.total_seconds()
+                ):
+                    _LOGGER.debug(
+                        "Attachment %s: no file cookie, the last try failed recently",
+                        key,
+                    )
+                    return
+                if now - self._last_login < LOGIN_MIN_GAP.total_seconds():
                     _LOGGER.debug(
                         "Attachment %s: no file cookie, signed in moments ago", key
                     )
@@ -846,22 +858,37 @@ class VklassClient:
             await self._follow_signin_redirect(key)
 
     async def _follow_signin_redirect(self, key: str) -> None:
-        """Follow the last sign-in redirect. The caller holds the lock."""
+        """Follow the last sign-in redirect (auth.vklass.se/process). The caller holds the lock.
+
+        Sent like the browser's navigation: the bot protection refuses it otherwise. Only the
+        first hop is needed, it sets the file cookie; where it then points is not fetched.
+        """
         target = self._signin_redirect
         self._signin_redirect_followed = True
         self._pending_redirect = None
         if target is None:
             return
+        sent = sorted(self._jar_names(target))
         try:
-            followed = await self._fetch_raw("GET", target, allow_redirects=True)
+            resp = await self._fetch_raw(
+                "GET", target, allow_redirects=False, headers=SIGNIN_REDIRECT_HEADERS
+            )
         except aiohttp.ClientError as err:
             _LOGGER.debug("Attachment %s: the sign-in redirect failed: %s", key, err)
+            self._file_cookie_failed_at = time.monotonic()
             return
+        got = FILE_AUTH_COOKIE in self._jar_names(FILE_HOST_URL)
+        if not got:
+            self._file_cookie_failed_at = time.monotonic()
         _LOGGER.debug(
-            "Attachment %s: followed the sign-in redirect (HTTP %s), file cookie %s",
+            "Attachment %s: sign-in redirect gave HTTP %s from %s, file cookie %s "
+            "(cookies sent: %s; set: %s)",
             key,
-            followed.status,
-            "set" if FILE_AUTH_COOKIE in self._jar_names(FILE_HOST_URL) else "missing",
+            resp.status,
+            resp.headers.get("Server", "?"),
+            "set" if got else "missing",
+            ", ".join(sent) or "none",
+            ", ".join(sorted(m.key for m in resp.cookies.values())) or "none",
         )
 
     def _jar_names(self, url: str) -> set[str]:
@@ -1436,6 +1463,19 @@ FILE_HEADERS: Final = {
     "Sec-Fetch-Mode": "no-cors",
 }
 FILE_HOST_URL: Final = "https://files.vklass.se/"
+# The sign-in redirect is a page navigation in the browser. Sent the same way.
+SIGNIN_REDIRECT_HEADERS: Final = {
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "sv-SE,sv;q=0.8,en-US;q=0.5,en;q=0.3",
+    "Referer": "https://auth.vklass.se/",
+    "Upgrade-Insecure-Requests": "1",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "same-origin",
+    "Sec-Fetch-User": "?1",
+}
+# After the sign-in redirect gave no file cookie, no new sign-in for files for this long
+FILE_COOKIE_RETRY: Final = timedelta(hours=1)
 # Set by the sign-in redirect for .vklass.se. files.vklass.se refuses a request without it.
 FILE_AUTH_COOKIE: Final = "vhvklass.ASPXAUTH"
 

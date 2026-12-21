@@ -360,6 +360,32 @@ async def test_expired_file_cookie_signs_in_again() -> None:
     assert logins == [1]
 
 
+async def test_sign_in_redirect_is_sent_like_a_navigation() -> None:
+    session = _signing_session((200, PDF, "application/pdf"))
+    client, _ = _password_client(session, file_cookie=False)
+    client._signin_redirect = REDIRECT
+    await client.download_file(URL, 1000)
+    first = session.calls[0]
+    assert first["allow_redirects"] is False
+    assert first["headers"]["Sec-Fetch-Mode"] == "navigate"
+    assert first["headers"]["Referer"] == "https://auth.vklass.se/"
+
+
+async def test_failed_redirect_does_not_sign_in_again_for_an_hour() -> None:
+    def respond(method, url, **kw):
+        return FakeResp(status=403, body=b"")
+
+    session = FakeSession(respond)
+    client, logins = _password_client(session, file_cookie=False)
+    client._signin_redirect = REDIRECT
+    with pytest.raises(api.VklassNotAvailableError):
+        await client.download_file(URL, 1000)
+    with pytest.raises(api.VklassNotAvailableError):
+        await client.download_file(URL, 1000)
+    assert logins == []
+    assert [c["url"] for c in session.calls] == [REDIRECT, URL, URL]
+
+
 async def test_no_file_cookie_and_signed_in_moments_ago_does_not_sign_in() -> None:
     session = _signing_session((403, b"", None))
     client, logins = _password_client(session, file_cookie=False)
