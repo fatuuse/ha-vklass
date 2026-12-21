@@ -72,6 +72,14 @@ def actual_mime_type(ext: str, head: bytes) -> str:
     return mime_type(ext)
 
 
+def incomplete(ext: str, content: bytes) -> bool:
+    """Whether a file is cut off. A PDF ends with %%EOF (maybe followed by whitespace).
+
+    A download that stopped halfway still starts with %PDF, so the end is checked too.
+    """
+    return ext.lower() == "pdf" and b"%%EOF" not in content[-2048:]
+
+
 def content_problem(ext: str, content_type: str | None, content: bytes) -> str | None:
     """Why the content is not the file its extension promises, or None if it looks right.
 
