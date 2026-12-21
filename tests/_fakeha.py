@@ -117,7 +117,7 @@ def install() -> None:
     _module("homeassistant.helpers.device_registry", DeviceInfo=dict)
     _module(
         "homeassistant.helpers.aiohttp_client",
-        async_create_clientsession=lambda hass: None,
+        async_create_clientsession=lambda hass, **kwargs: None,
     )
     _module(
         "homeassistant.helpers.event",
