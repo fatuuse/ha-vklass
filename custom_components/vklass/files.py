@@ -146,6 +146,14 @@ def add_media_ids(files: Iterable[NewsFile], entry_id: str) -> None:
             file["media_content_type"] = ref.mime_type
 
 
+def cache_directory(hass: HomeAssistant, entry_id: str) -> Path:
+    """The entry's folder in Home Assistant's cache folder: <config>/.cache/vklass/<entry_id>.
+
+    Built from config.path, because Config.cache_path only exists in newer Home Assistant.
+    """
+    return Path(hass.config.path(".cache", DOMAIN, entry_id))
+
+
 def media_content_id(entry_id: str, key: str) -> str:
     return f"media-source://{DOMAIN}/{entry_id}/{key}"
 

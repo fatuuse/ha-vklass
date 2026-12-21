@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 from typing import Final
 
 from homeassistant.const import Platform
@@ -21,7 +20,7 @@ from .const import (
 )
 from .coordinator import VklassConfigEntry, VklassCoordinator
 from .file_view import async_register_file_view
-from .files import AttachmentCache
+from .files import AttachmentCache, cache_directory
 from .services import async_register_services
 
 _LOGGER = logging.getLogger(__name__)
@@ -92,7 +91,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: VklassConfigEntry) -> b
 async def async_remove_entry(hass: HomeAssistant, entry: VklassConfigEntry) -> None:
     """Delete the entry's downloaded attachments when the integration is removed."""
     await hass.async_add_executor_job(
-        AttachmentCache(Path(hass.config.cache_path(DOMAIN, entry.entry_id))).remove_all
+        AttachmentCache(cache_directory(hass, entry.entry_id)).remove_all
     )
 
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from typing import Final
 
-from homeassistant.components.media_player import MediaClass
+from homeassistant.components.media_player.const import MediaClass
 from homeassistant.components.media_source import (
     BrowseMediaSource,
     MediaSource,

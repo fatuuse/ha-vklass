@@ -13,7 +13,6 @@ import logging
 import time
 from collections.abc import Mapping
 from datetime import date, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -62,7 +61,12 @@ from .const import (
     WEEKEND_LIGHT_REFRESH_HOUR,
 )
 from .events import Snapshot, VklassEvent, diff, snapshot
-from .files import AttachmentCache, VklassAttachments, add_media_ids
+from .files import (
+    AttachmentCache,
+    VklassAttachments,
+    add_media_ids,
+    cache_directory,
+)
 from .models import (
     AbsenceReport,
     AbsenceReportResult,
@@ -185,7 +189,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         self.attachments = VklassAttachments(
             hass,
             self.client,
-            AttachmentCache(Path(hass.config.cache_path(DOMAIN, entry.entry_id))),
+            AttachmentCache(cache_directory(hass, entry.entry_id)),
         )
         # Options as they were when this coordinator was built. Used to tell option changes from data changes.
         self.applied_options = dict(entry.options)

@@ -1,5 +1,6 @@
 ## 0.5.0
 
+- The attachment cache is in `<config>/.cache/vklass/<entry>`, built without `Config.cache_path`, which older Home Assistant versions lack. HTTP is an after-dependency: the file view is registered when HTTP is set up.
 - Leave applications (ledighetsansökningar) show in each child's calendar as all-day events, "Ledighet (<status>)", such as "Ledighet (Beviljad)". They are a calendar category of their own. One more request per full refresh (the leave application page), skipped for accounts without it. The reason written in the application and who decided are not read.
 - New event type `leave_status_changed` (with `start`, `end`, `status`, `previous`) when a leave application is decided or changes status.
 - Reported absences show in each child's calendar as "Frånvaro", from the absence page that is already fetched (no extra request). They are a calendar category of their own, "Absences", which can be turned off in the options. Saved category choices get it on update (config entry 1.2). The name of who reported it is not shown.

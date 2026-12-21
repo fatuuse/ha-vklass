@@ -11,8 +11,9 @@ from typing import Final
 from urllib.parse import quote
 
 from aiohttp import web
-from homeassistant.components.http import HomeAssistantView
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import EVENT_COMPONENT_LOADED
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers.http import HomeAssistantView
 from homeassistant.util.hass_dict import HassKey
 
 from .api import VklassConnectionError
@@ -65,7 +66,21 @@ class VklassFileView(HomeAssistantView):
 
 @callback
 def async_register_file_view(hass: HomeAssistant) -> None:
+    """Register the view once HTTP is set up: at once if it is, else when it loads.
+
+    http is an after-dependency, not a dependency: it is always there in a real installation,
+    and the integration still sets up where it is not (some test setups).
+    """
     if hass.data.get(VIEW_REGISTERED):
         return
-    hass.http.register_view(VklassFileView(hass))
-    hass.data[VIEW_REGISTERED] = True
+    if "http" in hass.config.components and getattr(hass, "http", None) is not None:
+        hass.http.register_view(VklassFileView(hass))
+        hass.data[VIEW_REGISTERED] = True
+        return
+
+    @callback
+    def _http_loaded(event: Event) -> None:
+        if event.data.get("component") == "http":
+            async_register_file_view(hass)
+
+    hass.bus.async_listen(EVENT_COMPONENT_LOADED, _http_loaded)

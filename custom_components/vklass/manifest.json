@@ -2,6 +2,7 @@
   "domain": "vklass",
   "name": "Vklass",
   "after_dependencies": [
+    "http",
     "media_source"
   ],
   "categories": [
@@ -12,9 +13,6 @@
     "@fatuuse"
   ],
   "config_flow": true,
-  "dependencies": [
-    "http"
-  ],
   "documentation": "https://github.com/fatuuse/ha-vklass",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/fatuuse/ha-vklass/issues",

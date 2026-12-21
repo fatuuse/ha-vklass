@@ -113,6 +113,10 @@ async def test_attachment_url_service_gives_a_signed_link(
     fake_client: FakeVklassClient,
     loaded_entry: MockConfigEntry,
 ) -> None:
+    # Signing needs HTTP. The file view is registered when HTTP loads after the integration.
+    assert await async_setup_component(hass, "http", {})
+    await hass.async_block_till_done()
+    client = await hass_client_no_auth()
     fake_client.news = [_article()]
     await loaded_entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
@@ -128,7 +132,6 @@ async def test_attachment_url_service_gives_a_signed_link(
     )
     assert "authSig=" in result["path"]
     # Opens without signing in, and downloads the file then
-    client = await hass_client_no_auth()
     response = await client.get(result["path"])
     assert response.status == 200
     assert await response.read() == b"%PDF-test"
