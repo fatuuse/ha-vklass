@@ -11,7 +11,9 @@ from homeassistant.util import dt as dt_util
 
 from . import VklassConfigEntry
 from .const import (
+    ABSENCE_CATEGORY,
     CALENDAR_CATEGORIES,
+    LEAVE_CATEGORY,
     OPTION_CALENDAR_CATEGORIES,
     OPTION_HIDE_MULTIDAY_ALLDAY,
 )
@@ -46,7 +48,13 @@ def _to_calendar_event(event: CalendarItem) -> CalendarEvent:
         start=start_value,
         end=end_value,
         location=event.get("location"),
-        description=event.get("category"),
+        # The event's or assignment's own text where there is one, else its category
+        description=event.get("description")
+        or (
+            None
+            if event.get("category") in (ABSENCE_CATEGORY, LEAVE_CATEGORY)
+            else event.get("category")
+        ),
     )
 
 

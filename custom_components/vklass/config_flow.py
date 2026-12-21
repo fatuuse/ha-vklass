@@ -206,6 +206,8 @@ def settings_from_input(
 
 class VklassConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg, unused-ignore]
     VERSION = 1
+    # 2: the calendar categories got "absence". 3: and "leave".
+    MINOR_VERSION = 3
 
     def __init__(self) -> None:
         self._data: dict[str, Any] = {}

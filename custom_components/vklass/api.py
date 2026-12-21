@@ -36,6 +36,7 @@ from .const import (
     DATA_PASSWORD,
     DATA_USERNAME,
     HOME_URL,
+    LEAVE_URL,
     LOGIN_BACKOFF_MAX,
     LOGIN_BACKOFF_START,
     LOGIN_BLOCK_WINDOW,
@@ -48,9 +49,11 @@ from .const import (
     SCOREBOARD_URL,
     USER_AGENT,
 )
+from .filetypes import content_problem
 from .models import (
     AbsenceReport,
     AbsenceReportResult,
+    AssignmentDetails,
     CalendarItem,
     CareChild,
     CareDay,
@@ -58,6 +61,7 @@ from .models import (
     Courses,
     Grades,
     Holiday,
+    LeaveApplication,
     NewsFile,
     NewsItem,
     RawChild,
@@ -134,6 +138,10 @@ class VklassNotAvailableError(VklassConnectionError):
     """A page this account has no access to (HTTP 403), such as the care schedule without care."""
 
 
+class VklassFileTooLargeError(VklassConnectionError):
+    """An attachment is larger than the integration downloads."""
+
+
 class VklassNoChildrenError(VklassConnectionError):
     """The welcome page was read, but no children were found on it. The page may have changed."""
 
@@ -170,7 +178,9 @@ class VklassClient:
         self._timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)
         self._lock = asyncio.Lock()
         self._authenticated = False
-        self._last_login = 0.0
+        # No sign-in yet. Not 0.0: monotonic time starts at boot, so 0.0 would look like a
+        # sign-in moments ago on a host that started less than 30 s earlier.
+        self._last_login = float("-inf")
         # Sign-in redirect not followed yet. Followed only if the next request is refused.
         self._pending_redirect: str | None = None
         if cookie is not None:
@@ -393,7 +403,9 @@ class VklassClient:
                     response.status,
                 )
                 await self._login()
-                return await self._request_unlocked(method, url, retry=False, **kwargs)
+                return await self._request_unlocked(
+                    method, url, retry=False, optional=optional, **kwargs
+                )
             if response.status in (302, 401, 403) and self._cookie is not None:
                 _LOGGER.debug(
                     "Session check failed: the cookie was refused on %s (HTTP %s), re-authentication is needed",
@@ -573,38 +585,7 @@ class VklassClient:
         except ValueError as err:
             raise VklassConnectionError("Calendar response was not JSON") from err
 
-        def to_iso(value: Any) -> str | None:
-            # Vklass sends "YYYY-MM-DD HH:MM", or null for open-ended items
-            if not value:
-                return None
-            try:
-                return datetime.strptime(value, "%Y-%m-%d %H:%M").isoformat()
-            except (TypeError, ValueError):
-                return None
-
-        events: list[CalendarItem] = []
-        for raw in payload:
-            start_iso = to_iso(raw.get("start"))
-            if start_iso is None:
-                continue
-            class_name = raw.get("className") or ""
-            events.append(
-                {
-                    "title": raw.get("title"),
-                    "code": html.unescape(
-                        TAG_RE.sub("", raw.get("text") or "")
-                    ).strip(),
-                    "start": start_iso,
-                    "end": to_iso(raw.get("end")),
-                    "event_type": raw.get("eventType"),
-                    "class_name": class_name,
-                    "category": CATEGORY_BY_CLASS.get(class_name)
-                    or CATEGORY_BY_EVENT_TYPE.get(raw.get("eventType"), "other"),
-                    "location": raw.get("location") or None,
-                    "cancelled": bool(raw.get("cancelled")),
-                    "all_day": bool(raw.get("allDay")),
-                }
-            )
+        events = await self._in_executor(_calendar_items, payload)
         _LOGGER.debug("Calendar: %d events in the requested window", len(events))
         return events
 
@@ -747,6 +728,102 @@ class VklassClient:
             if self._on_cookie_update is not None:
                 self._on_cookie_update(self._cookie)
 
+    async def download_file(self, url: str, max_bytes: int) -> bytes:
+        """Download an attachment from files.vklass.se with the session.
+
+        Without a session Vklass answers HTTP 403 for files too. With a password the client signs in
+        once and tries again. A file that is still refused raises VklassNotAvailableError: a removed
+        file must never ask for re-authentication. The client's lock is only held to sign in.
+        """
+        if not is_file_url(url):
+            _LOGGER.debug(
+                "Attachment: refused to download a link outside files.vklass.se"
+            )
+            raise VklassNotAvailableError("Not a Vklass file link")
+        key = _log_key(url)
+        ext = url.rsplit(".", 1)[-1].lower()
+        started = time.monotonic()
+        problem: str | None = None
+        for attempt in range(2):
+            try:
+                async with self._session.get(
+                    url,
+                    allow_redirects=False,
+                    timeout=self._timeout,
+                    headers={"User-Agent": USER_AGENT},
+                ) as resp:
+                    status = resp.status
+                    if status == 200:
+                        content = await self._read_file(resp, key, max_bytes, started)
+                        problem = content_problem(
+                            ext, resp.headers.get("Content-Type"), content
+                        )
+                        if problem is None:
+                            return content
+                        # Most likely a sign-in or error page: treated like a refusal
+                        _LOGGER.debug("Attachment %s: %s, not saved", key, problem)
+            except aiohttp.ClientError as err:
+                _LOGGER.debug("Attachment %s: connection failed: %s", key, err)
+                raise VklassConnectionError(str(err)) from err
+            if (
+                attempt == 0
+                and (status in (302, 401, 403) or problem is not None)
+                and self._cookie is None
+                and time.monotonic() - self._last_login >= 30
+            ):
+                _LOGGER.debug(
+                    "Attachment %s: refused (HTTP %s), signing in again", key, status
+                )
+                async with self._lock:
+                    await self._login()
+                continue
+            break
+        if problem is not None:
+            raise VklassNotAvailableError(f"File {problem}")
+        _LOGGER.debug("Attachment %s: not available (HTTP %s)", key, status)
+        raise VklassNotAvailableError(f"File returned HTTP {status}")
+
+    @staticmethod
+    async def _read_file(
+        resp: aiohttp.ClientResponse, key: str, max_bytes: int, started: float
+    ) -> bytes:
+        if (resp.content_length or 0) > max_bytes:
+            _LOGGER.debug(
+                "Attachment %s: %d bytes, over the limit of %d, not downloaded",
+                key,
+                resp.content_length,
+                max_bytes,
+            )
+            raise VklassFileTooLargeError(f"Over {max_bytes} bytes")
+        content = bytearray()
+        async for chunk in resp.content.iter_chunked(65536):
+            content += chunk
+            if len(content) > max_bytes:
+                _LOGGER.debug(
+                    "Attachment %s: over the limit of %d bytes, download stopped",
+                    key,
+                    max_bytes,
+                )
+                raise VklassFileTooLargeError(f"Over {max_bytes} bytes")
+        _LOGGER.debug(
+            "Attachment %s: downloaded %d bytes in %.1f s",
+            key,
+            len(content),
+            time.monotonic() - started,
+        )
+        return bytes(content)
+
+    async def get_assignment_details(self, url: str) -> AssignmentDetails:
+        """Attachments and assessment type from an assignment's page on Vklass.
+
+        Optional: a page the account cannot open raises VklassNotAvailableError, never asks for
+        re-authentication.
+        """
+        if not url.startswith(f"{BASE_URL}/"):
+            raise VklassNotAvailableError("Not a Vklass page")
+        page = await (await self._request("GET", url, optional=True)).text()
+        return await self._in_executor(pages.assignment_details, page)
+
     async def ping(self) -> None:
         """Keep the session alive. Uses the scoreboard, which the Vklass start page polls too."""
         await self.get_scoreboard()
@@ -807,6 +884,15 @@ class VklassClient:
         if not _covers(confirmed, student_id, now):
             raise VklassConnectionError("Vklass did not confirm the absence report")
         return AbsenceReportResult.REPORTED
+
+    async def get_leave_applications(self) -> dict[int, list[LeaveApplication]]:
+        """Leave applications per student id (read-only). Optional: not every account has them."""
+        page = await (await self._request("GET", LEAVE_URL, optional=True)).text()
+        parsed = await self._in_executor(parse_leave_applications, page)
+        _LOGGER.debug(
+            "Leave applications: %d in all", sum(len(v) for v in parsed.values())
+        )
+        return parsed
 
     async def get_absences(self) -> dict[int, list[AbsenceReport]]:
         """Return current and upcoming absence reports per student id (read-only)."""
@@ -899,11 +985,13 @@ def _decode_embedded_json(raw: str) -> Any:
     Raises ValueError from the last attempt if none works.
     """
     last_err: ValueError | None = None
+    # A JavaScript string literal is unescaped first: otherwise JSON that Vklass escaped once
+    # more (\\r\\n) parses too, but with a literal backslash-r-backslash-n in the text.
     for candidate in (
+        _unescape_js_string(raw),
         raw,
         raw.replace("\\'", "'"),
         _fix_invalid_json_escapes(raw),
-        _unescape_js_string(raw),
     ):
         try:
             return json.loads(candidate)
@@ -1028,6 +1116,45 @@ def parse_grades(page: str) -> Grades:
         return {"terms": labels, "subjects": subjects, "merit": merit}
     except (ValueError, IndexError, AttributeError, KeyError) as err:
         raise VklassConnectionError("Could not parse grades data") from err
+
+
+LEAVE_JSON_RE: Final = re.compile(
+    r"enhanceServerHtml\('[^']*',\s*'common/views/absence/absence-apply',\s*'(\{.*?\})',\s*'",
+    re.DOTALL,
+)
+
+
+def parse_leave_applications(page: str) -> dict[int, list[LeaveApplication]]:
+    """Leave applications per student id, from the leave application page.
+
+    Status 2 is decided ("Beviljad"); the text Vklass shows is kept as the status. The reason the
+    guardian wrote and who decided are not read.
+    """
+    match = LEAVE_JSON_RE.search(page)
+    if match is None:
+        raise VklassConnectionError("Leave application data not found")
+    try:
+        model = _decode_embedded_json(match.group(1))
+        result: dict[int, list[LeaveApplication]] = {}
+        for raw in model.get("existingAbsenceApplications") or []:
+            try:
+                start = date.fromisoformat(raw["startDate"]).isoformat()
+                end = date.fromisoformat(raw["endDate"]).isoformat()
+                student_id = int(raw["userId"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            result.setdefault(student_id, []).append(
+                {
+                    "id": raw.get("applicationId"),
+                    "start": start,
+                    "end": end,
+                    "status": raw.get("statusText") or None,
+                    "decided": bool(raw.get("decided")),
+                }
+            )
+        return result
+    except (ValueError, AttributeError) as err:
+        raise VklassConnectionError("Could not parse leave application data") from err
 
 
 COURSES_JSON_RE = re.compile(
@@ -1186,6 +1313,83 @@ def _articles_from_welcome(page: str) -> list[dict[str, Any]] | None:
     return found or None
 
 
+# An attachment: https://files.vklass.se/<GUID>.<extension>
+FILE_URL_RE: Final = re.compile(
+    r"^https://files\.vklass\.se/"
+    r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"
+    r"\.([A-Za-z0-9]{1,8})$"
+)
+
+
+def is_file_url(url: str) -> bool:
+    return FILE_URL_RE.match(url) is not None
+
+
+def short_file_key(key: str) -> str:
+    """A file key for logs: the start of Vklass' file id and the extension, never the file name."""
+    guid, _, ext = key.partition(".")
+    return f"{guid[:8]}\u2026.{ext}" if ext else f"{guid[:8]}\u2026"
+
+
+def _log_key(url: str) -> str:
+    match = FILE_URL_RE.match(url)
+    if match is None:
+        return "?"
+    return short_file_key(f"{match.group(1)}.{match.group(2)}".lower())
+
+
+# Id of a calendar item, from its detail link such as /Calendar/Assignment/4945392
+_DETAIL_ID_RE: Final = re.compile(r"/Calendar/\w+/(\d+)")
+
+
+def _calendar_time(value: Any) -> str | None:
+    """Vklass sends "YYYY-MM-DD HH:MM", or null for open-ended items."""
+    if not value:
+        return None
+    try:
+        return datetime.strptime(value, "%Y-%m-%d %H:%M").isoformat()
+    except (TypeError, ValueError):
+        return None
+
+
+def _calendar_items(payload: list[dict[str, Any]]) -> list[CalendarItem]:
+    """Calendar items from the FullCalendar response. Runs in an executor: texts are parsed as HTML."""
+    events: list[CalendarItem] = []
+    for raw in payload:
+        start_iso = _calendar_time(raw.get("start"))
+        if start_iso is None:
+            continue
+        class_name = raw.get("className") or ""
+        event_type = raw.get("eventType")
+        category = CATEGORY_BY_CLASS.get(class_name) or (
+            CATEGORY_BY_EVENT_TYPE.get(event_type, "other")
+            if isinstance(event_type, int)
+            else "other"
+        )
+        text = raw.get("text") or ""
+        detail = raw.get("detailUrl") or ""
+        detail_id = _DETAIL_ID_RE.search(detail) if isinstance(detail, str) else None
+        events.append(
+            {
+                "title": raw.get("title"),
+                # For lessons the text is the room or course code
+                "code": html.unescape(TAG_RE.sub("", text)).strip(),
+                "start": start_iso,
+                "end": _calendar_time(raw.get("end")),
+                "event_type": event_type,
+                "class_name": class_name,
+                "category": category,
+                "location": raw.get("location") or None,
+                "cancelled": bool(raw.get("cancelled")),
+                "all_day": bool(raw.get("allDay")),
+                "description": "" if category == "lecture" else pages.html_text(text),
+                "id": int(detail_id.group(1)) if detail_id else None,
+                "url": urljoin(f"{BASE_URL}/", detail) if detail_id else None,
+            }
+        )
+    return events
+
+
 def _recent_news(articles: list[dict[str, Any]], cutoff: date) -> list[NewsItem]:
     """Articles published after cutoff. Runs in an executor: the body text is parsed as HTML."""
     news: list[NewsItem] = []
@@ -1201,6 +1405,17 @@ def _recent_news(articles: list[dict[str, Any]], cutoff: date) -> list[NewsItem]
 
 def _news_entry(article: dict[str, Any]) -> NewsItem:
     files: list[NewsFile] = []
+    # The article's picture is not among its files: it is in imagePath. It is listed first, so
+    # it can be opened and given to AI Task like an attachment.
+    image = article.get("imagePath")
+    if isinstance(image, str) and image:
+        ext = image.rsplit(".", 1)[-1] if "." in image.rsplit("/", 1)[-1] else "png"
+        files.append(
+            {
+                "name": f"{article.get('title') or 'Bild'} (bild).{ext}".strip(),
+                "url": urljoin(BASE_URL + "/", image),
+            }
+        )
     for f in article.get("files") or []:
         url = f.get("url")
         if url:
@@ -1216,7 +1431,7 @@ def _news_entry(article: dict[str, Any]) -> NewsItem:
         "title": article.get("title"),
         "publish_date": article.get("publishDate"),
         "author": article.get("authorName"),
-        "intro": article.get("introText"),
+        "intro": pages.html_text(article.get("introText")),
         "text": pages.html_text(article.get("text")),
         "tags": article.get("tags"),
         "files": files[:5],

@@ -16,6 +16,7 @@ CALENDAR_URL: Final = f"{BASE_URL}/Events/FullCalendar"
 CARE_URL: Final = f"{BASE_URL}/CareSchedule/Overview/"
 SCOREBOARD_URL: Final = f"{BASE_URL}/Account/Scoreboard"
 ABSENCE_URL: Final = f"{BASE_URL}/Absence/Notify/"
+LEAVE_URL: Final = f"{BASE_URL}/Absence/Apply/"
 
 # Full refresh. Vklass is called only this often, plus the presence refresh below.
 # Full refresh at these local hours (and once at start-up)
@@ -50,11 +51,27 @@ PRESENCE_AFTERNOON_START: Final = time(15, 30)
 PRESENCE_AFTERNOON_END: Final = time(17, 0)
 # Recompute time-dependent values from stored data. No network calls.
 RECOMPUTE_INTERVAL: Final = timedelta(hours=1)
-CALENDAR_DAYS: Final = 7
+# Days of calendar fetched per child in one request. Two weeks, so upcoming assignments are
+# seen in time. Vklass answers about four weeks per request.
+CALENDAR_DAYS: Final = 14
+# Descriptions of assignments are cut to this length in attributes and events
+ASSIGNMENT_TEXT_MAX: Final = 1000
+ASSIGNMENT_EVENT_TEXT_MAX: Final = 300
+
+# Attachments are downloaded on demand and kept on disk this long, or until the cache is full
+ATTACHMENT_MAX_AGE: Final = timedelta(days=30)
+ATTACHMENT_CACHE_MAX_BYTES: Final = 100 * 1024 * 1024
+# Larger files are not downloaded
+ATTACHMENT_MAX_BYTES: Final = 25 * 1024 * 1024
+# Pages of new assignments read per full refresh, for their attachments and assessment type.
+# Each assignment's page is read once and kept in memory.
+ASSIGNMENT_DETAILS_PER_REFRESH: Final = 5
+# Calendar ranges outside the fetched window, asked for by the calendar view, are kept this long
+CALENDAR_RANGE_CACHE_TTL: Final = timedelta(minutes=10)
 REQUEST_TIMEOUT: Final = 20
 IDROTT_CODE: Final = "idh"
 LESSON_EVENT_TYPE: Final = 1
-NEWS_DAYS: Final = 3
+NEWS_DAYS: Final = 7
 
 # Options key: {"<student id>": <elementary school id>}
 OPTION_SCHOOL_IDS: Final = "school_ids"
@@ -80,8 +97,16 @@ CALENDAR_CATEGORIES: Final = (
     "assignment",
     "plan",
     "vacantday",
+    "absence",
+    "leave",
     "other",
 )
+# Reported absences shown in the calendar. Vklass is Swedish only, and the title is its word.
+ABSENCE_CATEGORY: Final = "absence"
+ABSENCE_TITLE: Final = "Fr\u00e5nvaro"
+# Leave applications (ledighetsans\u00f6kningar) in the calendar, titled with their status
+LEAVE_CATEGORY: Final = "leave"
+LEAVE_TITLE: Final = "Ledighet"
 
 # Event type 4 (calendar event) is treated as a lesson, but never as idrott.
 LESSON_CATEGORIES: Final = ("lecture", "event")
@@ -106,6 +131,8 @@ COOKIE_DOMAIN: Final = ".vklass.se"
 # Light refresh: unread messages, notifications and news every hour.
 # It also keeps the session alive (a session has been seen to last over 8 hours idle).
 KEEPALIVE_INTERVAL: Final = timedelta(hours=1)
+# After a full refresh failed with a connection error, try again this often until one works
+FAILED_REFRESH_RETRY: Final = timedelta(hours=1)
 # Password logins skip the light refresh between these hours (local time). Cookie logins never skip.
 KEEPALIVE_QUIET_START_HOUR: Final = 22
 KEEPALIVE_QUIET_END_HOUR: Final = 6

@@ -21,6 +21,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_call_later,
     async_track_time_change,
@@ -35,13 +36,17 @@ from .api import (
     client_for_data,
 )
 from .const import (
+    ASSIGNMENT_DETAILS_PER_REFRESH,
     CALENDAR_CATEGORIES,
+    CALENDAR_DAYS,
+    CALENDAR_RANGE_CACHE_TTL,
     CARE_ISSUE_AFTER,
     DATA_CARE_FAILING_SINCE,
     DATA_COOKIE,
     DATA_KNOWN_CHILDREN,
     DATA_SCHOOL_IDS,
     DOMAIN,
+    FAILED_REFRESH_RETRY,
     FULL_REFRESH_HOURS,
     KEEPALIVE_INTERVAL,
     KEEPALIVE_QUIET_END_HOUR,
@@ -55,21 +60,35 @@ from .const import (
     STALE_DEVICE_REFRESHES,
     WEEKEND_LIGHT_REFRESH_HOUR,
 )
+from .events import Snapshot, VklassEvent, diff, snapshot
+from .files import (
+    AttachmentCache,
+    VklassAttachments,
+    add_media_ids,
+    cache_directory,
+)
 from .models import (
     AbsenceReport,
     AbsenceReportResult,
+    AssignmentDetails,
     CalendarItem,
     CareChild,
     ChildData,
+    LeaveApplication,
+    NewsItem,
     VklassData,
 )
 from .summaries import (
+    absence_calendar_items,
     care_today,
     is_presence_window,
+    leave_calendar_items,
     next_calendar_event,
     next_lesson_boundary,
+    parse_attendance,
     shown_week_monday,
     summarize_absences,
+    summarize_assignments,
     summarize_calendar,
     summarize_care,
     summarize_courses,
@@ -81,6 +100,30 @@ from .summaries import (
 _LOGGER = logging.getLogger(__name__)
 
 
+def calendar_window(now: datetime) -> tuple[datetime, datetime]:
+    """From Monday this week to CALENDAR_DAYS after today, with the local time zone."""
+    midnight = now.astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+    return (
+        midnight - timedelta(days=midnight.weekday()),
+        midnight + timedelta(days=CALENDAR_DAYS),
+    )
+
+
+def _overlaps(event: CalendarItem, start: datetime, end: datetime) -> bool:
+    """Whether an event (local times without zone) overlaps the range [start, end)."""
+    try:
+        begins = datetime.fromisoformat(event["start"]).astimezone()
+        raw_end = event.get("end")
+        ends = (
+            datetime.fromisoformat(raw_end).astimezone()
+            if raw_end
+            else begins + timedelta(hours=1)
+        )
+    except (KeyError, ValueError):
+        return False
+    return begins < end and ends > start
+
+
 def _recompute(
     children: dict[str, ChildData], now: datetime, options: Mapping[str, Any]
 ) -> None:
@@ -88,10 +131,23 @@ def _recompute(
     allowed = set(options.get(OPTION_CALENDAR_CATEGORIES, CALENDAR_CATEGORIES))
     hide_multiday = bool(options.get(OPTION_HIDE_MULTIDAY_ALLDAY, False))
     for child in children.values():
+        child.absence_events = absence_calendar_items(child.absence_reports)
+        child.leave_events = leave_calendar_items(child.leave_applications)
         child.next_calendar_event = next_calendar_event(
-            child.calendar_events or [], now, allowed, hide_multiday
+            [
+                *(child.calendar_events or []),
+                *child.absence_events,
+                *child.leave_events,
+            ],
+            now,
+            allowed,
+            hide_multiday,
         )
         child.apply(summarize_calendar(child.calendar_events or [], now))
+        child.apply(summarize_assignments(child.calendar_events or [], now))
+        state, shown_time = parse_attendance(child.check)
+        child.attendance_state = state.value if state is not None else None
+        child.attendance_time = shown_time
         child.apply(summarize_care(child.care_raw, now.date()))
         child.apply(summarize_menu(child.food or {}, now))
         reports = child.absence_reports
@@ -129,6 +185,12 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
             on_cookie_update=self._on_cookie_update,
             executor=hass.async_add_executor_job,
         )
+        # Attachments are downloaded on demand into Home Assistant's cache folder
+        self.attachments = VklassAttachments(
+            hass,
+            self.client,
+            AttachmentCache(cache_directory(hass, entry.entry_id)),
+        )
         # Options as they were when this coordinator was built. Used to tell option changes from data changes.
         self.applied_options = dict(entry.options)
         self._discovered: dict[int, list[int]] = {
@@ -139,6 +201,16 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         self._school_cache: dict[str, tuple[int, dict[str, Any]]] = {}
         self._school_cache_since: date | None = None
         self._boundary_unsub: CALLBACK_TYPE | None = None
+        # Retry of a failed full refresh (no network, Vklass down)
+        self._retry_unsub: CALLBACK_TYPE | None = None
+        # The calendar window fetched at the last full refresh, per student id
+        self._calendar_windows: dict[int, tuple[datetime, datetime]] = {}
+        # Other ranges the calendar view asked for: (student id, start, end) -> (fetched, events)
+        self._calendar_ranges: dict[
+            tuple[int, datetime, datetime], tuple[float, list[CalendarItem]]
+        ] = {}
+        # Attachments and assessment type of upcoming assignments, by assignment id
+        self._assignment_details: dict[int, AssignmentDetails] = {}
         self._issue_id = f"session_expired_{entry.entry_id}"
         self._expired_logged = False
         self._failing_sources: set[str] = set()
@@ -186,6 +258,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
             )
         )
         entry.async_on_unload(self.cancel_boundary)
+        entry.async_on_unload(self._cancel_retry)
         entry.async_on_unload(entry.add_update_listener(self._async_options_updated))
 
     async def _async_options_updated(
@@ -397,17 +470,24 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
             return
         try:
             scoreboard = await self.client.get_scoreboard()
-            news = await self.client.get_news()
+            news = self._with_media_ids(await self.client.get_news())
         except VklassAuthError:
             self._session_expired()
             return
         except VklassConnectionError as err:
             _LOGGER.debug("Vklass light refresh failed: %s", err)
+            if self._mark_failing():
+                self.async_update_listeners()
             return
         self._session_ok()
+        before = self._snapshot()
+        self.data.updated_at = datetime.now().astimezone()
+        self.data.failing_since = None
         self.data.scoreboard = scoreboard
         self.data.news = news
         self.data.news_summary = summarize_news(news)
+        await self.attachments.async_update(self.data)
+        self._send_events(before, self.data)
         _LOGGER.debug(
             "Hourly check done: unread messages, notifications and %d news articles updated",
             len(news),
@@ -423,8 +503,60 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
     async def async_get_calendar_events(
         self, student_id: int, start: datetime, end: datetime
     ) -> list[CalendarItem]:
-        """Fetch calendar events for one child in a date range."""
-        return await self.client.get_calendar(student_id, start, end)
+        """Calendar events for one child in a range, for the calendar view.
+
+        A range inside the window fetched at the last full refresh is answered from that data,
+        without a request. Other ranges are fetched and kept for CALENDAR_RANGE_CACHE_TTL, so
+        opening the calendar again, or several cards for the same range, cost one request.
+        """
+        child = self._child_by_id(student_id)
+        # Reported absences and leave applications come from their own pages
+        absences = [
+            e
+            for e in ([*child.absence_events, *child.leave_events] if child else [])
+            if _overlaps(e, start, end)
+        ]
+        return [*await self._async_calendar_range(student_id, start, end), *absences]
+
+    async def _async_calendar_range(
+        self, student_id: int, start: datetime, end: datetime
+    ) -> list[CalendarItem]:
+        window = self._calendar_windows.get(student_id)
+        child = self._child_by_id(student_id)
+        if (
+            window is not None
+            and child is not None
+            and window[0] <= start
+            and end <= window[1]
+        ):
+            _LOGGER.debug("Calendar view: range answered from the last refresh")
+            return [e for e in child.calendar_events if _overlaps(e, start, end)]
+
+        key = (student_id, start, end)
+        now = time.monotonic()
+        cached = self._calendar_ranges.get(key)
+        if (
+            cached is not None
+            and now - cached[0] < CALENDAR_RANGE_CACHE_TTL.total_seconds()
+        ):
+            _LOGGER.debug("Calendar view: range answered from a recent request")
+            return cached[1]
+        events = await self.client.get_calendar(student_id, start, end)
+        # Drop expired ranges, then keep this one
+        self._calendar_ranges = {
+            k: v
+            for k, v in self._calendar_ranges.items()
+            if now - v[0] < CALENDAR_RANGE_CACHE_TTL.total_seconds()
+        }
+        self._calendar_ranges[key] = (now, events)
+        return events
+
+    def _child_by_id(self, student_id: int) -> ChildData | None:
+        if self.data is None:
+            return None
+        return next(
+            (c for c in self.data.children.values() if c.id == student_id), None
+        )
 
     async def async_presence_refresh(self, _now: datetime | None = None) -> None:
         """During school start, refresh attendance and care times, and nothing else."""
@@ -434,6 +566,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         if care_today(self.data.children, now.date()) is False:
             _LOGGER.debug("Presence refresh skipped: no child has care today")
             return
+        before = self._snapshot()
         try:
             await self._async_fetch_presence()
         except VklassAuthError:
@@ -443,6 +576,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
             _LOGGER.debug("Presence refresh failed: %s", err)
             return
         _LOGGER.debug("Presence refresh completed")
+        self._send_events(before, self.data)
         self.async_update_listeners()
         self._schedule_next_boundary(self.data.children)
 
@@ -479,9 +613,74 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         self.async_update_listeners()
         self._schedule_next_boundary(self.data.children)
 
+    @callback
+    def _mark_failing(self) -> bool:
+        """Note that no new data could be fetched. True the first time in a row."""
+        if self.data is None or self.data.failing_since is not None:
+            return False
+        self.data.failing_since = datetime.now().astimezone()
+        return True
+
+    @callback
+    def _cancel_retry(self) -> None:
+        if self._retry_unsub is not None:
+            self._retry_unsub()
+            self._retry_unsub = None
+
+    @callback
+    def _schedule_retry(self) -> None:
+        """Try the full refresh again later, so the entities do not wait for the next fixed time.
+
+        Not for the first refresh: Home Assistant retries a setup that failed by itself.
+        """
+        if self._retry_unsub is not None:
+            return
+        _LOGGER.debug(
+            "Full refresh failed: trying again in %d min",
+            FAILED_REFRESH_RETRY.total_seconds() // 60,
+        )
+        self._retry_unsub = async_call_later(
+            self.hass, FAILED_REFRESH_RETRY, self._async_retry_refresh
+        )
+
+    async def _async_retry_refresh(self, _now: datetime) -> None:
+        self._retry_unsub = None
+        await self.async_refresh()
+
+    @property
+    def event_signal(self) -> str:
+        """Dispatcher signal for the event entities of this config entry."""
+        return f"{DOMAIN}_{self.config_entry.entry_id}_event"
+
+    def _snapshot(self) -> Snapshot | None:
+        if self.data is None:
+            return None
+        return snapshot(self.data, self.config_entry.entry_id)
+
+    @callback
+    def _send_events(self, before: Snapshot | None, after: VklassData) -> None:
+        """Send what changed to the event entities. Nothing after the first update: it only records."""
+        if before is None:
+            return
+        events: list[VklassEvent] = diff(
+            before, snapshot(after, self.config_entry.entry_id)
+        )
+        if events:
+            _LOGGER.debug(
+                "Sending %d event(s): %s", len(events), [e.type for e in events]
+            )
+            async_dispatcher_send(self.hass, self.event_signal, events)
+
     async def _async_update_data(self) -> VklassData:
+        before = self._snapshot()
         try:
             data = await self._async_fetch()
+            await self.attachments.async_update(data)
+            await self.attachments.async_cleanup()
+            self._send_events(before, data)
+            self._cancel_retry()
+            if self.data is not None and self.data.failing_since is not None:
+                _LOGGER.info("Vklass is reachable again, data updated")
             self._schedule_next_boundary(data.children)
             self._remove_stale_devices(data.children)
             self._session_ok()
@@ -494,6 +693,18 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
                 translation_placeholders={"error": str(err)},
             ) from err
         except VklassConnectionError as err:
+            if self.data is not None:
+                # No network or Vklass down: keep the data from the last refresh that worked,
+                # so the entities stay available, and try again every hour
+                if self._mark_failing():
+                    _LOGGER.warning(
+                        "Could not update from Vklass, keeping the previous data: %s",
+                        err,
+                    )
+                else:
+                    _LOGGER.debug("Vklass still unreachable: %s", err)
+                self._schedule_retry()
+                return self.data
             raise UpdateFailed(
                 translation_domain=DOMAIN,
                 translation_key="update_failed",
@@ -565,13 +776,32 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
             self._log_source_failure("absences", "absences", err)
             absences = None
 
+        leave: dict[int, list[LeaveApplication]] | None
+        try:
+            leave = await self.client.get_leave_applications()
+            self._failing_sources.discard("leave")
+        except VklassNotAvailableError:
+            leave = {}
+        except VklassConnectionError as err:
+            self._log_source_failure("leave", "leave applications", err)
+            leave = None
+
         now = datetime.now()
+        # From Monday this week to CALENDAR_DAYS after today, in one request per child. Kept, so
+        # the calendar view (week views start on Monday) is answered without a request.
+        window = calendar_window(now)
+        self._calendar_ranges.clear()
         for key, child in children.items():
             events: list[CalendarItem] = []
             if child.id is not None:
-                events = await self.client.get_calendar(child.id)
+                events = await self.client.get_calendar(child.id, *window)
+                self._calendar_windows[child.id] = window
             child.calendar_events = events
             child.care_raw = care.get(child.id) if child.id is not None else None
+            if leave is not None:
+                child.leave_applications = (
+                    leave.get(child.id, []) if child.id is not None else []
+                )
             if absences is None:
                 child.absence_reports = None
             else:
@@ -589,6 +819,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
                     )
                 )
 
+        await self._async_assignment_details(children, now.date())
         _recompute(children, now, self.config_entry.options)
 
         try:
@@ -607,14 +838,81 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
                 "Vklass refresh took %.0f s. Enable debug logging to see per-step timing.",
                 _elapsed,
             )
-        news = await self.client.get_news()
+        news = self._with_media_ids(await self.client.get_news())
         return VklassData(
+            updated_at=datetime.now().astimezone(),
             children=children,
             news=news,
             # Built once per refresh, so the news sensor's properties only return data
             news_summary=summarize_news(news),
             scoreboard=scoreboard,
         )
+
+    @property
+    def assignment_details(self) -> dict[int, AssignmentDetails]:
+        """Assignment pages read so far, by assignment id."""
+        return self._assignment_details
+
+    def _with_media_ids(self, news: list[NewsItem]) -> list[NewsItem]:
+        """Give the news' attachments media source ids, for the sensor's attributes."""
+        for article in news:
+            add_media_ids(article.get("files") or [], self.config_entry.entry_id)
+        return news
+
+    async def _async_assignment_details(
+        self, children: dict[str, ChildData], today: date
+    ) -> None:
+        """Attachments and assessment type of upcoming assignments, from their own pages.
+
+        Each page is read once and kept in memory, at most ASSIGNMENT_DETAILS_PER_REFRESH new
+        ones per refresh, so a long list is read over a few refreshes instead of all at once.
+        """
+        budget = ASSIGNMENT_DETAILS_PER_REFRESH
+        seen: set[int] = set()
+        for child in children.values():
+            for item in child.calendar_events:
+                assignment_id = item.get("id")
+                url = item.get("url")
+                if (
+                    item.get("category") != "assignment"
+                    or item.get("cancelled")
+                    or not isinstance(assignment_id, int)
+                    or not url
+                    or item["start"][:10] < today.isoformat()
+                ):
+                    continue
+                seen.add(assignment_id)
+                details = self._assignment_details.get(assignment_id)
+                if details is None and budget > 0:
+                    budget -= 1
+                    try:
+                        details = await self.client.get_assignment_details(url)
+                    except VklassNotAvailableError:
+                        details = {
+                            "kind": None,
+                            "subject": None,
+                            "assessment": None,
+                            "files": [],
+                        }
+                    except VklassConnectionError as err:
+                        _LOGGER.debug("An assignment's page could not be read: %s", err)
+                        continue
+                    add_media_ids(details["files"], self.config_entry.entry_id)
+                    self._assignment_details[assignment_id] = details
+                if details is not None:
+                    item["kind"] = details["kind"]
+                    item["subject"] = details["subject"]
+                    item["assessment"] = details["assessment"]
+                    item["files"] = details["files"]
+        # Forget assignments that are no longer upcoming
+        for assignment_id in self._assignment_details.keys() - seen:
+            del self._assignment_details[assignment_id]
+        if budget < ASSIGNMENT_DETAILS_PER_REFRESH:
+            _LOGGER.debug(
+                "Read %d assignment page(s), %d known",
+                ASSIGNMENT_DETAILS_PER_REFRESH - budget,
+                len(self._assignment_details),
+            )
 
     async def _async_fetch_presence(self) -> None:
         """Attendance (welcome page) and care times (care schedule)."""

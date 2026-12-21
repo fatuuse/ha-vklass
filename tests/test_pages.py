@@ -120,3 +120,25 @@ def test_html_text_keeps_paragraphs_and_lists() -> None:
     )
     assert pages.html_text(None) == ""
     assert pages.html_text("Plain\r\ntext") == "Plain\ntext"
+
+
+def test_checked_in_card() -> None:
+    """A card from a real welcome page (invented name): attendance shows the check-in time."""
+    card = """<div class="vk-student-card">
+	<div class="vk-student-card-header opaque">
+		<h2 class="vk-student-card-header__text">Alex</h2>
+	</div>
+	<div class="vk-student-card-content">
+		<div class="vk-display"><div class="vk-display__header">Omsorgstid</div>
+			<div class="vk-display__content">
+				<a class="vk-link" href="#/CareSchedule/Overview"><span class="vk-link__text-wrapper">
+					<span class="text-ellipsis-container"><span class="vk-link__text">08:00 - 15:30</span></span>
+				</span></a>
+			</div>
+		</div>
+		<div class="vk-flex vk-flex--v-align-center"><span class="text-bold">Incheckad (08:37)</span></div>
+	</div>
+</div>"""
+    (parsed,) = pages.welcome_cards(card)
+    assert parsed.caretime == "08:00-15:30"
+    assert parsed.check == "Incheckad (08:37)"

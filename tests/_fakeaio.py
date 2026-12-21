@@ -15,14 +15,25 @@ class FakeResp:
     """A fake aiohttp.ClientResponse. Usable as `async with session.request(...) as resp:`."""
 
     def __init__(
-        self, status: int = 200, text: str = "", headers: dict[str, Any] | None = None
+        self,
+        status: int = 200,
+        text: str = "",
+        headers: dict[str, Any] | None = None,
+        body: bytes | None = None,
     ) -> None:
         self.status = status
         self._text = text
+        self._body = body if body is not None else text.encode()
         self.headers = headers or {}
+        self.content_length: int | None = None
+        self.content = SimpleNamespace(iter_chunked=self._iter_chunked)
+
+    async def _iter_chunked(self, size: int) -> Any:
+        for start in range(0, len(self._body), size):
+            yield self._body[start : start + size]
 
     async def read(self) -> bytes:
-        return self._text.encode()
+        return self._body
 
     async def text(self) -> str:
         return self._text
@@ -74,6 +85,9 @@ class FakeSession:
     def request(self, method: str, url: str, **kw: Any) -> FakeResp:
         self.calls.append({"method": method, "url": url, **kw})
         return self.respond(method, url, **kw)
+
+    def get(self, url: str, **kw: Any) -> FakeResp:
+        return self.request("GET", url, **kw)
 
     def respond(self, method: str, url: str, **kw: Any) -> FakeResp:
         if self._respond is not None:

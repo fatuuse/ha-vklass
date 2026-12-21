@@ -77,6 +77,8 @@
         "assignment": "Assignments",
         "plan": "Plans",
         "vacantday": "Vacant days",
+        "absence": "Absences",
+        "leave": "Leave applications",
         "other": "Other"
       }
     }
@@ -87,7 +89,20 @@
         "name": "Care tomorrow"
       },
       "attendance": {
-        "name": "Attendance"
+        "name": "Attendance",
+        "state_attributes": {
+          "state": {
+            "name": "State",
+            "state": {
+              "checked_in": "Checked in",
+              "checked_out": "Checked out",
+              "not_present": "Not present"
+            }
+          },
+          "time": {
+            "name": "Time"
+          }
+        }
       },
       "next_lesson": {
         "name": "Next lesson"
@@ -111,16 +126,34 @@
         "name": "Unread messages"
       },
       "notifications": {
-        "name": "Notifications"
+        "name": "Notifications",
+        "state_attributes": {
+          "data_current": {
+            "name": "Data is current",
+            "state": {
+              "true": "Yes",
+              "false": "No"
+            }
+          },
+          "updated_at": {
+            "name": "Last updated"
+          },
+          "failing_since": {
+            "name": "No new data since"
+          }
+        }
       },
       "news": {
-        "name": "News (last 3 days)"
+        "name": "News (last 7 days)"
       },
       "care_time": {
         "name": "Care time"
       },
       "menu": {
         "name": "Lunch"
+      },
+      "assignments": {
+        "name": "Upcoming assignments"
       }
     },
     "binary_sensor": {
@@ -154,6 +187,37 @@
       "keepalive_interval": {
         "name": "Messages and news interval"
       }
+    },
+    "event": {
+      "account_events": {
+        "name": "Events",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new_article": "New news article"
+            }
+          }
+        }
+      },
+      "child_events": {
+        "name": "Events",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "attendance_changed": "Attendance changed",
+              "checked_in": "Checked in",
+              "checked_out": "Checked out",
+              "lesson_cancelled": "Lesson cancelled",
+              "new_assignment": "New assignment",
+              "absence_reported": "Absence reported",
+              "leave_status_changed": "Leave application changed",
+              "care_time_changed": "Care time changed",
+              "new_grade": "New grade",
+              "course_judgement": "Course judgement"
+            }
+          }
+        }
+      }
     }
   },
   "exceptions": {
@@ -177,6 +241,12 @@
     },
     "update_failed": {
       "message": "Could not update from Vklass: {error}"
+    },
+    "attachment_not_found": {
+      "message": "The attachment is not known. It may have been removed from Vklass, or its news article or assignment is older than 30 days."
+    },
+    "attachment_unavailable": {
+      "message": "The attachment could not be downloaded from Vklass."
     }
   },
   "issues": {
@@ -221,6 +291,20 @@
         "message": {
           "name": "Message to staff",
           "description": "Visible to the staff at the care schedule."
+        }
+      }
+    },
+    "get_attachment_url": {
+      "name": "Get attachment link",
+      "description": "A signed, time-limited link to an attachment, for example for a notification. The link is not stored anywhere and stops working at the time given, or when Home Assistant restarts.",
+      "fields": {
+        "media_content_id": {
+          "name": "Attachment",
+          "description": "The attachment's media_content_id, from a new_article or new_assignment event or the news sensor."
+        },
+        "expires": {
+          "name": "Valid for",
+          "description": "Minutes the link works."
         }
       }
     }

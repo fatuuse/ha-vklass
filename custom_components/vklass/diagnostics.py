@@ -27,7 +27,9 @@ TO_REDACT = {DATA_USERNAME, DATA_PASSWORD, DATA_COOKIE}
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: VklassConfigEntry
 ) -> dict[str, Any]:
-    data = entry.runtime_data.data
+    coordinator = entry.runtime_data
+    data = coordinator.data
+    stats = await coordinator.attachments.async_stats()
     # Discovered school ids are keyed by student id, so only their count is included
     # Saved school ids and children's names are keyed by student id, so only their counts are included
     config = {
@@ -54,4 +56,12 @@ async def async_get_config_entry_diagnostics(
         ],
         "news_items": len(data.news),
         "scoreboard_keys": sorted(data.scoreboard.keys()),
+        # Counts only: no file names or links
+        "attachments": {
+            "known_now": len(coordinator.attachments.known),
+            "cached_files": stats.files,
+            "cached_bytes": stats.bytes,
+            "known_links": stats.links,
+        },
+        "assignment_pages_read": len(coordinator.assignment_details),
     }

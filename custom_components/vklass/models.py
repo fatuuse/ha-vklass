@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
+from datetime import datetime
 from enum import StrEnum
 from typing import Any, NotRequired, TypedDict
 
@@ -45,11 +46,52 @@ class CalendarItem(TypedDict):
     location: str | None
     cancelled: bool
     all_day: bool
+    # The item's own text as plain text, for events and assignments. Empty for lessons.
+    description: NotRequired[str]
+    # Id and link of the item's page on Vklass, where there is one
+    id: NotRequired[int | None]
+    url: NotRequired[str | None]
+    # From the item's page, for assignments: set by the coordinator
+    kind: NotRequired[str | None]
+    subject: NotRequired[str | None]
+    assessment: NotRequired[str | None]
+    files: NotRequired[list[NewsFile]]
+
+
+class Assignment(TypedDict):
+    """An upcoming assignment (homework, test) from the calendar."""
+
+    id: int | None
+    title: str | None
+    start: str
+    end: str | None
+    all_day: bool
+    description: str
+    url: str | None
+    # From the assignment's page: kind (Prov, Inl\u00e4mningsuppgift, \u00d6vrigt), subject,
+    # assessment type and attachments. details_read is False until the page has been read.
+    kind: str | None
+    subject: str | None
+    assessment: str | None
+    files: list[NewsFile]
+    details_read: bool
 
 
 class NewsFile(TypedDict):
     name: str
     url: str
+    # Set by the coordinator for files on files.vklass.se: open it in the media browser or AI Task
+    media_content_id: NotRequired[str]
+    media_content_type: NotRequired[str]
+
+
+class AssignmentDetails(TypedDict):
+    """What an assignment's own page adds to the calendar item."""
+
+    kind: str | None
+    subject: str | None
+    assessment: str | None
+    files: list[NewsFile]
 
 
 class NewsItem(TypedDict):
@@ -120,6 +162,19 @@ class AbsenceReport(TypedDict):
     created_by: str | None
 
 
+class LeaveApplication(TypedDict):
+    """An application for leave (ledighetsans\u00f6kan). Dates are whole days, end included.
+
+    The reason written in the application and who decided are left out.
+    """
+
+    id: int | None
+    start: str
+    end: str
+    status: str | None
+    decided: bool
+
+
 class Scoreboard(TypedDict, total=False):
     """Unread counters. Vklass may add keys, so none are required."""
 
@@ -183,6 +238,16 @@ class ChildData:
     absences: list[AbsenceReport] | None = None
     absences_upcoming: int | None = None
     absent_now: bool | None = None
+    # From the attendance text: checked_in, checked_out or not_present, and the time shown
+    attendance_state: str | None = None
+    attendance_time: str | None = None
+    # Reported absences as calendar items, for the calendar entity
+    absence_events: list[CalendarItem] = field(default_factory=list)
+    # Leave applications, and the same as calendar items. None when they could not be read.
+    leave_applications: list[LeaveApplication] | None = None
+    leave_events: list[CalendarItem] = field(default_factory=list)
+    # Derived from the calendar: assignments from today on
+    assignments: list[Assignment] = field(default_factory=list)
     # Grades and courses
     grade_term: str | None = None
     grades_current: dict[str, str] = field(default_factory=dict)
@@ -220,3 +285,7 @@ class VklassData:
     news: list[NewsItem]
     news_summary: NewsSummary
     scoreboard: Scoreboard
+    # When data was last fetched from Vklass (full or hourly refresh)
+    updated_at: datetime | None = None
+    # Since when no new data could be fetched. None while updates work.
+    failing_since: datetime | None = None

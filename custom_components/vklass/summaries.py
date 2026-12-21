@@ -8,10 +8,16 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta
+from enum import StrEnum
 from typing import Any, Final, cast
 
 from .const import (
+    ABSENCE_CATEGORY,
+    ABSENCE_TITLE,
+    ASSIGNMENT_TEXT_MAX,
     IDROTT_CATEGORY,
+    LEAVE_CATEGORY,
+    LEAVE_TITLE,
     LESSON_CATEGORIES,
     LESSON_START_RECALC_DELAY,
     PRESENCE_AFTERNOON_END,
@@ -22,6 +28,7 @@ from .const import (
 )
 from .models import (
     AbsenceReport,
+    Assignment,
     CalendarItem,
     CareChild,
     CareDay,
@@ -30,6 +37,7 @@ from .models import (
     Courses,
     Grades,
     Holiday,
+    LeaveApplication,
     NewsItem,
     NewsSummary,
 )
@@ -74,6 +82,138 @@ def _lesson_block(
             for e, s, en in group
         ],
     }
+
+
+def _cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit].rstrip() + "\u2026"
+
+
+class Attendance(StrEnum):
+    """Attendance from the text on the welcome page."""
+
+    CHECKED_IN = "checked_in"
+    CHECKED_OUT = "checked_out"
+    NOT_PRESENT = "not_present"
+
+
+_ATTENDANCE_TIME: Final = re.compile(r"\b(\d{1,2}[:.]\d{2})\b")
+
+
+def parse_attendance(check: str | None) -> tuple[Attendance | None, str | None]:
+    """The state and time in Vklass' attendance text, such as "Incheckad (08:37)".
+
+    "Incheckad (hh:mm)" and "Ej n\u00e4rvarande" are seen on real pages. "Utcheckad" is assumed by
+    analogy. Unknown texts give no state, and the text itself is still shown.
+    """
+    text = (check or "").strip().casefold()
+    if not text:
+        return None, None
+    found = _ATTENDANCE_TIME.search(text)
+    time_text = found.group(1).replace(".", ":") if found else None
+    if text.startswith("incheckad"):
+        return Attendance.CHECKED_IN, time_text
+    if text.startswith("utcheckad"):
+        return Attendance.CHECKED_OUT, time_text
+    if text.startswith(("ej n\u00e4rvarande", "ej incheckad", "fr\u00e5nvarande")):
+        return Attendance.NOT_PRESENT, None
+    return None, None
+
+
+def absence_calendar_items(
+    reports: Sequence[AbsenceReport] | None,
+) -> list[CalendarItem]:
+    """Reported absences as calendar items, so they show in the child's calendar."""
+    items: list[CalendarItem] = []
+    for report in reports or []:
+        items.append(
+            {
+                "title": ABSENCE_TITLE,
+                "code": "",
+                "start": report["start"],
+                "end": report["end"],
+                "event_type": None,
+                "class_name": "",
+                "category": ABSENCE_CATEGORY,
+                "location": None,
+                "cancelled": False,
+                "all_day": False,
+                "description": "",
+                "id": report.get("id"),
+            }
+        )
+    return items
+
+
+def leave_calendar_items(
+    applications: Sequence[LeaveApplication] | None,
+) -> list[CalendarItem]:
+    """Leave applications as all-day calendar items, titled with their status."""
+    items: list[CalendarItem] = []
+    for application in applications or []:
+        try:
+            first = date.fromisoformat(application["start"])
+            last = date.fromisoformat(application["end"])
+        except ValueError:
+            continue
+        status = application.get("status")
+        items.append(
+            {
+                "title": f"{LEAVE_TITLE} ({status})" if status else LEAVE_TITLE,
+                "code": "",
+                "start": datetime.combine(first, time()).isoformat(),
+                # The end is the day after the last day: all-day events end there
+                "end": datetime.combine(last + timedelta(days=1), time()).isoformat(),
+                "event_type": None,
+                "class_name": "",
+                "category": LEAVE_CATEGORY,
+                "location": None,
+                "cancelled": False,
+                "all_day": True,
+                "description": "",
+                "id": application.get("id"),
+            }
+        )
+    return items
+
+
+def summarize_assignments(
+    events: Sequence[CalendarItem], now: datetime
+) -> dict[str, Any]:
+    """Assignments (homework, tests) from today on, soonest first. Cancelled ones are left out."""
+    today = now.date()
+    items: list[Assignment] = []
+    for event in events:
+        if event.get("category") != "assignment" or event.get("cancelled"):
+            continue
+        try:
+            if datetime.fromisoformat(event["start"]).date() < today:
+                continue
+        except (KeyError, ValueError):
+            continue
+        items.append(
+            {
+                "id": event.get("id"),
+                "title": event.get("title"),
+                "start": event["start"],
+                "end": event.get("end"),
+                "all_day": bool(event.get("all_day")),
+                "description": _cut(
+                    event.get("description") or "", ASSIGNMENT_TEXT_MAX
+                ),
+                "url": event.get("url"),
+                # From the assignment's page, once it has been read
+                "kind": event.get("kind"),
+                "subject": event.get("subject"),
+                "assessment": event.get("assessment"),
+                "files": list(event.get("files") or []),
+                # Nothing to read without a page
+                "details_read": "files" in event
+                or not event.get("url")
+                or event.get("id") is None,
+            }
+        )
+    items.sort(key=lambda a: a["start"])
+    return {"assignments": items}
 
 
 def summarize_calendar(events: Sequence[CalendarItem], now: datetime) -> dict[str, Any]:
@@ -407,7 +547,7 @@ def summarize_news(news: Sequence[NewsItem]) -> NewsSummary:
     """Value and attributes for the news sensor.
 
     `articles` lists the 10 newest articles with a short intro and no body text. `latest_text` is the body
-    of the newest article, capped, so an automation can read it and propose calendar events.
+    of the newest article (its intro when it has no body), capped, so an automation can read it.
     """
     newest_first = sorted(news, key=lambda a: a.get("publish_date") or "", reverse=True)
     articles = []
@@ -419,7 +559,9 @@ def summarize_news(news: Sequence[NewsItem]) -> NewsSummary:
         if len(intro) > NEWS_INTRO_LIMIT:
             entry["intro"] = intro[:NEWS_INTRO_LIMIT] + "\u2026"
         articles.append(entry)
-    latest_text = (newest_first[0].get("text") or "") if newest_first else ""
+    # Short articles have all their text in the intro and no body
+    latest = newest_first[0] if newest_first else None
+    latest_text = (latest.get("text") or latest.get("intro") or "") if latest else ""
     if len(latest_text) > NEWS_LATEST_TEXT_LIMIT:
         latest_text = latest_text[:NEWS_LATEST_TEXT_LIMIT] + "\u2026"
     return NewsSummary(count=len(news), articles=articles, latest_text=latest_text)

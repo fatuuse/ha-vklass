@@ -263,3 +263,241 @@ async def test_news_page_data_with_js_escaped_json_is_read():
     assert [n["title"] for n in news] == ['Test "quoted" news']
     # Paragraphs become lines, not one run-on line
     assert news[0]["text"] == "Line one\nLine two"
+
+
+async def test_news_page_line_breaks_escaped_for_javascript_become_real_line_breaks():
+    """Vklass escapes the JSON's \\r\\n once more. The text must get line breaks, not backslashes."""
+    today = date.today()
+    article = {
+        "id": 7777,
+        "title": "Test letter",
+        "publishDate": (today - timedelta(days=1)).isoformat(),
+        "introText": "Hello,\r\nWe attach the letter.\r\n\r\nRegards",
+        "text": "",
+        "tags": [],
+        "children": [],
+        "files": [],
+    }
+    # Only the backslashes are escaped for JavaScript, the quotes are left as they are
+    js = json.dumps({"newsArticles": [article]}).replace("\\", "\\\\")
+    page = (
+        "<script>enhanceServerHtml('x', 'common/views/shared/display-templates/news-feed-model/news-feed-model', '"
+        + js
+        + "', '', '', null)</script>"
+    )
+    news = await _client({api.NEWS_URL: page, api.HOME_URL: ""}).get_news()
+    assert news[0]["intro"] == "Hello,\nWe attach the letter.\n\nRegards"
+    assert "\\r" not in news[0]["intro"]
+    # No body: the newest article's intro is the latest text
+    assert summaries.summarize_news(news).latest_text == news[0]["intro"]
+
+
+async def test_calendar_descriptions_for_events_but_not_lessons():
+    payload = [
+        {
+            "title": "Test trip",
+            "start": "2026-11-09 08:00",
+            "end": "2026-11-09 15:00",
+            "eventType": 4,
+            "className": "vk-cl-event-event",
+            "text": "<p>Bring lunch.</p><p>Meet at <b>the gate</b>.</p>",
+            "cancelled": False,
+            "allDay": False,
+        },
+        {
+            "title": "Math",
+            "start": "2026-11-09 09:00",
+            "end": "2026-11-09 10:00",
+            "eventType": 1,
+            "className": "vk-cl-event-lecture",
+            "text": "B12",
+            "cancelled": False,
+            "allDay": False,
+        },
+    ]
+    client = api.VklassClient(FakeSession(), "test-user", "test-pass")
+
+    async def fake_request(method, url, **kw):
+        return FakeResp(status=200, text=json.dumps(payload))
+
+    client._request = fake_request
+    trip, lesson = await client.get_calendar(111111)
+    assert trip["description"] == "Bring lunch.\nMeet at the gate."
+    # For lessons the text is the room code, not a description
+    assert lesson["description"] == ""
+    assert lesson["code"] == "B12"
+
+
+def test_upcoming_assignments_from_the_calendar():
+    from datetime import datetime
+
+    now = datetime(2026, 11, 9, 12, 0)
+    calendar = [
+        {
+            "title": "Old homework",
+            "code": "SV",
+            "start": "2026-11-06T00:00:00",
+            "end": None,
+            "event_type": 2,
+            "class_name": "vk-cl-event-assignment",
+            "category": "assignment",
+            "location": None,
+            "cancelled": False,
+            "all_day": True,
+            "description": "",
+        },
+        {
+            "title": "Test week 46",
+            "code": "MA",
+            "start": "2026-11-12T00:00:00",
+            "end": None,
+            "event_type": 2,
+            "class_name": "vk-cl-event-assignment",
+            "category": "assignment",
+            "location": None,
+            "cancelled": False,
+            "all_day": True,
+            "description": "Chapter 3",
+            "id": 4945392,
+            "url": "https://custodian.vklass.se/Calendar/Assignment/4945392",
+        },
+        {
+            "title": "Cancelled homework",
+            "code": "EN",
+            "start": "2026-11-10T00:00:00",
+            "end": None,
+            "event_type": 2,
+            "class_name": "vk-cl-event-assignment",
+            "category": "assignment",
+            "location": None,
+            "cancelled": True,
+            "all_day": True,
+            "description": "",
+        },
+    ]
+    (assignment,) = summaries.summarize_assignments(calendar, now)["assignments"]
+    assert assignment == {
+        "id": 4945392,
+        "title": "Test week 46",
+        "start": "2026-11-12T00:00:00",
+        "end": None,
+        "all_day": True,
+        "description": "Chapter 3",
+        "url": "https://custodian.vklass.se/Calendar/Assignment/4945392",
+        "kind": None,
+        "subject": None,
+        "assessment": None,
+        "files": [],
+        # Its page has not been read yet
+        "details_read": False,
+    }
+
+
+async def test_calendar_item_gets_id_and_link_from_its_detail_url():
+    payload = [
+        {
+            "title": "Test homework",
+            "start": "2026-11-12 00:00",
+            "end": None,
+            "eventType": 2,
+            "className": "vk-cl-event-assignment",
+            "text": "Read",
+            "detailUrl": "/Calendar/Assignment/4945392",
+            "cancelled": False,
+            "allDay": True,
+        }
+    ]
+    client = api.VklassClient(FakeSession(), "test-user", "test-pass")
+
+    async def fake_request(method, url, **kw):
+        return FakeResp(status=200, text=json.dumps(payload))
+
+    client._request = fake_request
+    (item,) = await client.get_calendar(111111)
+    assert item["id"] == 4945392
+    assert item["url"] == "https://custodian.vklass.se/Calendar/Assignment/4945392"
+
+
+def test_news_picture_is_listed_as_a_file():
+    """A news article's picture is in imagePath, not among its files."""
+    article = {
+        "id": 8888,
+        "title": "Important dates",
+        "publishDate": "2026-11-11",
+        "imagePath": "https://files.vklass.se/E26DF6C5-CD26-4A1B-9C2D-D8DA0BB012A4.png",
+        "files": [
+            {"nameWithExtension": "Letter.pdf", "url": "https://files.vklass.se/x.pdf"}
+        ],
+    }
+    entry = api._news_entry(article)
+    assert entry["files"][0] == {
+        "name": "Important dates (bild).png",
+        "url": "https://files.vklass.se/E26DF6C5-CD26-4A1B-9C2D-D8DA0BB012A4.png",
+    }
+    assert entry["files"][1]["name"] == "Letter.pdf"
+    assert api._news_entry({"id": 1, "imagePath": ""})["files"] == []
+
+
+def _leave_page(applications):
+    """The leave application page carries its data in a JavaScript string, like the real one."""
+    model = {
+        "studentOptions": [{"value": "111111", "fullName": "Alex"}],
+        "existingAbsenceApplications": applications,
+    }
+    js = json.dumps(model).replace("\\", "\\\\").replace("'", "\\'")
+    return (
+        "<script>enhanceServerHtml('ABCDEF', 'common/views/absence/absence-apply', '"
+        + js
+        + "', '', '', null)</script>"
+    )
+
+
+def test_leave_applications_are_read_without_reason_or_names():
+    page = _leave_page(
+        [
+            {
+                "applicationId": 1,
+                "userId": 111111,
+                "studentName": "Alex Testsson",
+                "startDate": "2026-05-04",
+                "endDate": "2026-05-06",
+                "reasonForAbsence": "Private reason",
+                "status": 2,
+                "statusText": "Beviljad",
+                "statusGivenByFullName": "Test Principal",
+                "decided": "2026-04-20",
+            },
+            {"applicationId": 2, "userId": 111111, "startDate": "bad", "endDate": "x"},
+        ]
+    )
+    parsed = api.parse_leave_applications(page)
+    assert parsed == {
+        111111: [
+            {
+                "id": 1,
+                "start": "2026-05-04",
+                "end": "2026-05-06",
+                "status": "Beviljad",
+                "decided": True,
+            }
+        ]
+    }
+    assert "Private reason" not in repr(parsed)
+    assert "Test Principal" not in repr(parsed)
+
+    (item,) = summaries.leave_calendar_items(parsed[111111])
+    assert item["title"] == "Ledighet (Beviljad)"
+    assert item["all_day"] is True
+    # The last day is included: the event ends the day after
+    assert (item["start"], item["end"]) == (
+        "2026-05-04T00:00:00",
+        "2026-05-07T00:00:00",
+    )
+
+
+def test_missing_leave_data_is_an_error():
+    try:
+        api.parse_leave_applications("<html></html>")
+    except api.VklassConnectionError:
+        return
+    raise AssertionError("expected VklassConnectionError")

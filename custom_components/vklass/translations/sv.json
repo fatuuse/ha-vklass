@@ -5,7 +5,7 @@
         "title": "Vklass",
         "description": "Välj hur du vill logga in på Vklass.",
         "data": {
-          "auth_method": "Autentisering metod"
+          "auth_method": "Autentiseringsmetod"
         }
       },
       "password": {
@@ -77,6 +77,8 @@
         "assignment": "Uppgifter",
         "plan": "Planeringar",
         "vacantday": "Lediga dagar",
+        "absence": "Frånvaro",
+        "leave": "Ledighetsansökningar",
         "other": "Övrigt"
       }
     }
@@ -87,7 +89,20 @@
         "name": "Omsorgstid imorgon"
       },
       "attendance": {
-        "name": "Närvaro"
+        "name": "Närvaro",
+        "state_attributes": {
+          "state": {
+            "name": "Läge",
+            "state": {
+              "checked_in": "Incheckad",
+              "checked_out": "Utcheckad",
+              "not_present": "Ej närvarande"
+            }
+          },
+          "time": {
+            "name": "Tid"
+          }
+        }
       },
       "next_lesson": {
         "name": "Nästa lektion"
@@ -111,16 +126,34 @@
         "name": "Olästa meddelanden"
       },
       "notifications": {
-        "name": "Notifieringar"
+        "name": "Notifieringar",
+        "state_attributes": {
+          "data_current": {
+            "name": "Data är aktuell",
+            "state": {
+              "true": "Ja",
+              "false": "Nej"
+            }
+          },
+          "updated_at": {
+            "name": "Senast uppdaterad"
+          },
+          "failing_since": {
+            "name": "Ingen ny data sedan"
+          }
+        }
       },
       "news": {
-        "name": "Nyheter (senaste 3 dagarna)"
+        "name": "Nyheter (senaste 7 dagarna)"
       },
       "care_time": {
         "name": "Omsorgstid"
       },
       "menu": {
         "name": "Lunch"
+      },
+      "assignments": {
+        "name": "Kommande uppgifter"
       }
     },
     "binary_sensor": {
@@ -154,6 +187,37 @@
       "keepalive_interval": {
         "name": "Intervall meddelanden och nyheter"
       }
+    },
+    "event": {
+      "account_events": {
+        "name": "Händelser",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new_article": "Ny nyhet"
+            }
+          }
+        }
+      },
+      "child_events": {
+        "name": "Händelser",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "attendance_changed": "Närvaro ändrad",
+              "checked_in": "Incheckad",
+              "checked_out": "Utcheckad",
+              "lesson_cancelled": "Inställd lektion",
+              "new_assignment": "Ny uppgift",
+              "absence_reported": "Frånvaro anmäld",
+              "leave_status_changed": "Ledighetsansökan ändrad",
+              "care_time_changed": "Omsorgstid ändrad",
+              "new_grade": "Nytt betyg",
+              "course_judgement": "Kursomdöme"
+            }
+          }
+        }
+      }
     }
   },
   "exceptions": {
@@ -177,6 +241,12 @@
     },
     "update_failed": {
       "message": "Det gick inte att uppdatera från Vklass: {error}"
+    },
+    "attachment_not_found": {
+      "message": "Bilagan är okänd. Den kan ha tagits bort från Vklass, eller så är nyheten eller uppgiften äldre än 30 dagar."
+    },
+    "attachment_unavailable": {
+      "message": "Bilagan kunde inte hämtas från Vklass."
     }
   },
   "issues": {
@@ -221,6 +291,20 @@
         "message": {
           "name": "Meddelande till personalen",
           "description": "Syns för personalen i omsorgsschemat."
+        }
+      }
+    },
+    "get_attachment_url": {
+      "name": "Hämta länk till bilaga",
+      "description": "En signerad, tidsbegränsad länk till en bilaga, till exempel för en notis. Länken sparas ingenstans och slutar fungera vid angiven tid, eller när Home Assistant startas om.",
+      "fields": {
+        "media_content_id": {
+          "name": "Bilaga",
+          "description": "Bilagans media_content_id, från en new_article- eller new_assignment-händelse eller nyhetssensorn."
+        },
+        "expires": {
+          "name": "Giltig i",
+          "description": "Antal minuter länken fungerar."
         }
       }
     }

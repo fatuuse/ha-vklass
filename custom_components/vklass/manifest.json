@@ -1,6 +1,10 @@
 {
   "domain": "vklass",
   "name": "Vklass",
+  "after_dependencies": [
+    "http",
+    "media_source"
+  ],
   "categories": [
     "productivity_information.calendars_todos",
     "local_services"
@@ -15,5 +19,5 @@
   "requirements": [
     "beautifulsoup4>=4.12"
   ],
-  "version": "0.4.9"
+  "version": "0.5.0"
 }

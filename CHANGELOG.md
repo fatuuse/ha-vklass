@@ -1,5 +1,54 @@
+## 0.5.0
+
+- The attachment cache is in `<config>/.cache/vklass/<entry>`, built without `Config.cache_path`, which older Home Assistant versions lack. HTTP is an after-dependency: the file view is registered when HTTP is set up.
+- Leave applications (ledighetsansökningar) show in each child's calendar as all-day events, "Ledighet (<status>)", such as "Ledighet (Beviljad)". They are a calendar category of their own. One more request per full refresh (the leave application page), skipped for accounts without it. The reason written in the application and who decided are not read.
+- New event type `leave_status_changed` (with `start`, `end`, `status`, `previous`) when a leave application is decided or changes status.
+- Reported absences show in each child's calendar as "Frånvaro", from the absence page that is already fetched (no extra request). They are a calendar category of their own, "Absences", which can be turned off in the options. Saved category choices get it on update (config entry 1.2). The name of who reported it is not shown.
+- The news sensor shows the last 7 days instead of 3. Its name changes to "News (last 7 days)"; the entity id of an existing sensor stays as it is.
+- A news article's picture (Vklass keeps it apart from the files, in `imagePath`) is listed first among its attachments, named "<title> (bild)". It can then be opened in the media browser and given to AI Task, such as a picture of important dates.
+- New event types `checked_in` and `checked_out` (with `time`) on each child's event entity, from the attendance text on the welcome page ("Incheckad (08:37)"). `attendance_changed` stays for every change. The attendance sensor gets `state` (checked_in, checked_out, not_present) and `time`. "Utcheckad" is assumed by analogy and not yet seen on a real page.
+- The calendar is fetched from Monday this week (two weeks ahead, as before), in the same request. Week views in the calendar are then answered without a request. Cancelled lessons earlier in the week give no event.
+- Attachments: Vklass answers some .jpeg and .gif links with PNG files. Any image is accepted for an image link, and the file is served and given to AI Task with its real type.
+- Upcoming assignments get `kind` (such as Prov, Inlämningsuppgift, Övrigt) and `subject` from their own page, where the tags read "<kind>, <subject>". `subject` used to be the description's text: the calendar has no subject for assignments.
+- The assessment type is read correctly: Vklass writes it as an expression (`'Ingen bedömning' || '-' | …`), not a plain string.
+- `new_assignment` fires once the assignment's page has been read, so it carries `kind`, `subject` and the attachments. With many new assignments at once, some are announced a refresh later.
+- The calendar view no longer asks Vklass every time it is opened. A range within the window fetched at the last full refresh is answered from that data. Other ranges are fetched once and kept for 10 minutes.
+- Fix: right after the host started (less than 30 s), a client that had not signed in yet counted as just signed in. A refused page or file could then fail instead of signing in.
+- Swedish: "Autentiseringsmetod" instead of "Autentisering metod" in the setup.
+- Attachments: a download that is a web page instead of the file (a sign-in or error page, by its type or first bytes) is never saved. With a password the integration signs in once and tries again.
+- Attachments: a full or read-only disk no longer gives an unknown error. The file is reported as not available, and the reason is in the debug log.
+- The news sensor's attachments carry `media_content_id` and `media_content_type`, so cards and automations can open them.
+- New action `vklass.get_attachment_url`: a signed link to an attachment for a chosen number of minutes, for notifications. It is made on request and never stored in a state or attribute.
+- The media browser shows the attachments of the last 30 days, one folder per news article or assignment.
+- Diagnostics show the attachment cache (counts and size only) and how many assignment pages have been read.
+- Upcoming assignments get their attachments and assessment type from their own page. At most 5 new pages are read per full refresh, each one once. `new_assignment` events carry `assessment` and `attachments`.
+- New: attachments of the news in the media browser (**Vklass**) and for AI Task. They are downloaded through the integration's Vklass session the first time they are opened, and kept in Home Assistant's cache folder (`.cache/vklass/<entry>`), named by Vklass' file id, for 30 days or until the cache passes 100 MB. A removed file is downloaded again when it is opened, as long as its link was seen in the last 30 days. Files over 25 MB are not downloaded. A refused file never asks for re-authentication. The cache is deleted when the integration is removed.
+- `new_article` events carry `attachments` as media selector values (`media_content_id`, `media_content_type`, the file name in `metadata.title`), so they can be given to AI Task as they are.
+- An HTTP view (`/api/vklass/file/...`) serves the files behind Home Assistant's sign-in.
+- Debug log for attachments: where the link came from (news or index), cache or download and why, size and time, the cache's size after clean-up, unknown files and files over the limit. Files are named by the start of their Vklass id only, never by file name or link.
+- Fix: a page that is optional for an account (such as the care schedule) kept that after a new sign-in.
+- New sensor per child: **Upcoming assignments** (homework, tests), from today and two weeks ahead. The state is the number, the `assignments` attribute lists title, start, description and link. The attribute is kept out of the recorder.
+- New event type `new_assignment` on each child's event entity, for assignments that were not there at the last update. Assignments that only come into the window as days pass do not fire it.
+- The calendar is fetched two weeks ahead instead of one, in the same request, so assignments are seen in time. Calendar items get the id and link of their page on Vklass.
+- Calendar events and assignments get their own text as a description (plain text, with paragraphs kept). The calendar entity shows it instead of the category. Lessons keep only their room code. The calendar response is now parsed in the executor.
+- `lesson_cancelled` events also carry `end`, `location` and `code` (room).
+- New: event entities. One for the account (`new_article`) and one per child (`attendance_changed`, `lesson_cancelled`, `absence_reported`, `care_time_changed`, `new_grade`, `course_judgement`). They compare each update with the one before, so they cost no extra requests, and the first update after start-up only records the state. The event data is kept short: no student ids, no long texts and no names of who reported an absence.
+- Fix: news intros showed `\r\n` as text instead of line breaks. JSON embedded in a JavaScript string is now unescaped as JavaScript first and then read as JSON, so line breaks escaped once more by Vklass become real line breaks. The intro is also turned into text like the body.
+- `latest_text` on the news sensor uses the newest article's intro when it has no body. Short articles have all their text in the intro.
+
+## 0.4.9
+
+- Fix: the data on the news page was never read. Vklass writes it as JSON inside a JavaScript string, so the JSON's quotes and backslashes are escaped once more (`\"`, `\\r\\n`), and the old decoding failed silently. The integration then fell back to the welcome page, where the text of an article is always empty and the intro is cut short. The news page data is now decoded like the care schedule, grades and courses, so all articles with their full text are read.
+- News text keeps its paragraphs, line breaks and list items. It used to be one run-on line, with the HTML tags just removed. HTML is turned into text with BeautifulSoup.
+- Courses data is decoded the same way, so escaped quotes or line breaks in a judgement no longer stop the courses from being read.
+- The news page, care schedule and courses are parsed in the executor too, not in the event loop.
+
 ## 0.4.8
 
+- The notifications sensor shows whether the data is current: attributes `data_current`, `updated_at` (last time data was fetched) and `failing_since` (since when no new data could be fetched). The hourly check also marks the data as old when Vklass cannot be reached.
+- CI: monthly live check against vklass.se (`live.yml`, `scripts/live_check.py`, runs on the 1st of each month only): the sign-in form still has the token and the fields the integration posts, and protected pages still redirect to sign-in without a session. No sign-in and no secrets.
+- CI: HACS validation runs in its own workflow (`hacs.yml`). Hassfest (own workflow, `hassfest.yml`) and the tests (`tests.yml`) also run once a month, so changes in new Home Assistant versions are caught. The other workflows run only on push and pull requests.
+- Without network (or with Vklass down) at a full refresh, the data from the last refresh that worked is kept and the entities stay available. The full refresh is tried again every hour until it works, instead of waiting for the next fixed time (07:00 or 17:00). A warning is logged once, and an info line when Vklass is reachable again. An expired session is still reported as before.
 - Fix: accounts where no child has care no longer fail setup with "The Vklass session cookie has expired". Vklass answers HTTP 403 on the care schedule for them. That answer now means "no care" and not an expired session: no re-authentication with a cookie, and no new sign-in with a password. The care entities stay empty, no Repairs issue is raised, and presence refreshes read only the welcome page. The care schedule is checked again at each full refresh. A redirect to the sign-in page still counts as an expired session.
 - HTML is parsed with BeautifulSoup (`beautifulsoup4`, new requirement, stdlib `html.parser`) instead of regular expressions. Child cards, account settings, form tokens, the school selector, grade headers and merit values, absences and welcome-page news are found by class names, ids and attributes, so changes in whitespace, line breaks or attribute order no longer break them. JSON inside JavaScript strings is still read with regular expressions. New module `pages.py`.
 - Parsing runs in Home Assistant's executor (`hass.async_add_executor_job`), not in the event loop.
