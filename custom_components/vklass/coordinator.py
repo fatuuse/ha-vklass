@@ -201,10 +201,8 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         file_session = async_create_clientsession(
             hass, cookie_jar=aiohttp.DummyCookieJar()
         )
-        # Closed when the entry unloads (also after a failed setup), not only when Home
-        # Assistant stops: a reload, for example after changing the options, makes new ones.
-        entry.async_on_unload(session.close)
-        entry.async_on_unload(file_session.close)
+        # Both are created during the entry's setup, so Home Assistant detaches them when the
+        # entry unloads (and when it stops). Closing them here is not allowed.
         self.client = client_for_data(
             session,
             entry.data,
@@ -921,21 +919,21 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
             and time.monotonic() - cached[0] < ONLINE_LOOKUP_TTL.total_seconds()
         ):
             return cached[1]
-        article = await self.client.get_article(article_id)
-        if article is not None:
-            files = article.get("files") or []
+        fetched = await self.client.get_article(article_id)
+        if fetched is not None:
+            files = fetched.get("files") or []
             add_media_ids(files, self.config_entry.entry_id)
             await self.attachments.async_remember(
                 refs_for(
                     files,
                     f"news-{article_id}",
-                    article.get("title"),
-                    article.get("publish_date"),
+                    fetched.get("title"),
+                    fetched.get("publish_date"),
                 )
             )
         self._online_articles = _fresh(self._online_articles)
-        self._online_articles[article_id] = (time.monotonic(), article)
-        return article
+        self._online_articles[article_id] = (time.monotonic(), fetched)
+        return fetched
 
     async def async_get_assignment(self, assignment_id: int) -> dict[str, Any] | None:
         """One assignment: from the calendar data, else its own page on Vklass.
