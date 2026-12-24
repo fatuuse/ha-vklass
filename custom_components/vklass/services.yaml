@@ -52,3 +52,31 @@ get_attachment_url:
           max: 10080
           unit_of_measurement: min
           mode: box
+
+get_article:
+  fields:
+    id:
+      required: true
+      example: 1234
+      selector:
+        number:
+          min: 1
+          mode: box
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: vklass
+
+get_assignment:
+  fields:
+    id:
+      required: true
+      example: 5678
+      selector:
+        number:
+          min: 1
+          mode: box
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: vklass

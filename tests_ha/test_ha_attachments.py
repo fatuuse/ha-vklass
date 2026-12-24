@@ -6,6 +6,7 @@ from datetime import date
 
 from homeassistant.components import media_source
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
@@ -47,12 +48,14 @@ async def test_attachment_resolves_to_a_local_file_downloaded_once(
     await hass.async_block_till_done()
 
     media_id = f"media-source://vklass/{loaded_entry.entry_id}/{GUID}.pdf"
-    # One folder per news article, named by the article
+    # One folder per month, the files named after their article
     browse = await media_source.async_browse_media(hass, "media-source://vklass")
     (folder,) = browse.children
-    assert folder.title == "Test letter"
+    assert folder.title == date.today().strftime("%Y-%m")
     files = await media_source.async_browse_media(hass, folder.media_content_id)
     assert [child.media_content_id for child in files.children] == [media_id]
+    # The name already has the title, so it is not repeated
+    assert files.children[0].title == "Test letter.pdf"
 
     # The news sensor's attributes carry the media source id too
     state = next(
@@ -138,3 +141,72 @@ async def test_attachment_url_service_gives_a_signed_link(
     # Without the signature it is refused
     response = await client.get(result["path"].split("?")[0])
     assert response.status == 401
+
+
+async def test_get_article_gives_the_full_text_from_the_data(
+    hass: HomeAssistant, fake_client: FakeVklassClient, loaded_entry: MockConfigEntry
+) -> None:
+    article = _article()
+    article["text"] = "The whole letter."
+    fake_client.news = [article]
+    await loaded_entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    result = await hass.services.async_call(
+        "vklass", "get_article", {"id": 42}, blocking=True, return_response=True
+    )
+    assert result["text"] == "The whole letter."
+    assert result["files"][0]["media_content_id"].endswith(f"{GUID}.pdf")
+    # Ready for AI Task, never the Vklass link
+    assert result["files"][0]["metadata"] == {"title": "Test letter.pdf"}
+    assert "url" not in result["files"][0]
+    assert "article" not in fake_client.calls
+
+
+async def test_get_article_fetches_an_older_article_once(
+    hass: HomeAssistant, fake_client: FakeVklassClient, loaded_entry: MockConfigEntry
+) -> None:
+    old = _article()
+    old.update(id=7, title="Old letter", publish_date="2026-01-05", text="Old text.")
+    fake_client.old_news = [old]
+    for _ in range(2):
+        result = await hass.services.async_call(
+            "vklass", "get_article", {"id": 7}, blocking=True, return_response=True
+        )
+        assert result["text"] == "Old text."
+    assert fake_client.calls.count("article") == 1
+    # Its attachment can be opened, in its own month's folder
+    await loaded_entry.runtime_data.attachments.async_ref(f"{GUID}.pdf")
+    (ref,) = await loaded_entry.runtime_data.attachments.async_entries()
+    assert ref.month == "2026-01"
+
+
+async def test_get_article_unknown_id_is_a_translated_error(
+    hass: HomeAssistant, fake_client: FakeVklassClient, loaded_entry: MockConfigEntry
+) -> None:
+    try:
+        await hass.services.async_call(
+            "vklass", "get_article", {"id": 99}, blocking=True, return_response=True
+        )
+    except HomeAssistantError as err:
+        assert err.translation_key == "article_not_found"
+    else:
+        raise AssertionError("expected HomeAssistantError")
+
+
+async def test_get_assignment_reads_its_page_when_not_in_the_calendar(
+    hass: HomeAssistant, fake_client: FakeVklassClient, loaded_entry: MockConfigEntry
+) -> None:
+    result = await hass.services.async_call(
+        "vklass", "get_assignment", {"id": 7}, blocking=True, return_response=True
+    )
+    assert result["kind"] == "Prov"
+    assert result["subject"] == "Matematik"
+    assert result["title"] is None
+    try:
+        await hass.services.async_call(
+            "vklass", "get_assignment", {"id": 8}, blocking=True, return_response=True
+        )
+    except HomeAssistantError as err:
+        assert err.translation_key == "assignment_not_found"
+    else:
+        raise AssertionError("expected HomeAssistantError")

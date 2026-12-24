@@ -49,7 +49,7 @@ CHILD_SENSORS: tuple[VklassChildSensorDescription, ...] = (
     VklassChildSensorDescription(
         key="care_time",
         translation_key="care_time",
-        value_fn=lambda c: c.caretime,
+        value_fn=lambda c: c.caretime_shown,
         attrs_fn=lambda c: {"week": c.care_week or []},
     ),
     VklassChildSensorDescription(

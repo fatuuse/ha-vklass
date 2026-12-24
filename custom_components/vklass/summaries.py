@@ -71,6 +71,8 @@ def _lesson_block(
         "start": first_start.isoformat(),
         "end": first_end.isoformat(),
         "location": first.get("location"),
+        # Vklass' text on the lesson: the room or the course code
+        "code": first.get("code") or None,
         "conflict": len(group) > 1,
         "events": [
             {
@@ -78,6 +80,7 @@ def _lesson_block(
                 "start": s.isoformat(),
                 "end": en.isoformat(),
                 "location": e.get("location"),
+                "code": e.get("code") or None,
             }
             for e, s, en in group
         ],
@@ -302,6 +305,30 @@ def current_week(schedule: Mapping[str, CareDay], today: date) -> list[dict[str,
             }
         )
     return week
+
+
+def shown_caretime(
+    caretime: str | None,
+    read_on: date | None,
+    care_today: Mapping[str, Any],
+    today: date,
+) -> str | None:
+    """Today's care time: the welcome page's when read today, else today's in the schedule.
+
+    The welcome page is read from 07:00. Before that, after midnight, the schedule fetched the
+    day before already has the new day.
+    """
+    if read_on == today:
+        return caretime
+    start, end = care_today.get("start"), care_today.get("end")
+    if (
+        start
+        and end
+        and not care_today.get("on_leave")
+        and not care_today.get("closed")
+    ):
+        return f"{start}-{end}"
+    return None
 
 
 def summarize_care(care: CareChild | None, today: date) -> dict[str, Any]:

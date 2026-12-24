@@ -3,8 +3,8 @@
 media-source://vklass/<entry_id>/<file key> resolves to the file on disk (AI Task needs a local
 path) and to the file view's URL. The file is downloaded the first time it is opened.
 
-Browsing shows the attachments of the last 30 days, one folder per news article or assignment:
-media-source://vklass/<entry_id>/source/<news-42 or assignment-7>.
+Browsing shows the attachments kept in the cache (30 days by default), one folder per month of
+the news article or assignment, newest first: media-source://vklass/<entry_id>/month/2026-12.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from .files import FileNotKnownError, FileRef, file_view_path
 
 _LOGGER = logging.getLogger(__name__)
 
-SOURCE_FOLDER: Final = "source"
+MONTH_FOLDER: Final = "month"
 
 
 async def async_get_media_source(hass: HomeAssistant) -> VklassMediaSource:
@@ -58,7 +58,7 @@ def _folder(
 
 
 class VklassMediaSource(MediaSource):
-    """Attachments of the last 30 days, per Vklass account and news article or assignment."""
+    """Attachments kept in the cache, per Vklass account and month."""
 
     name = "Vklass"
 
@@ -110,50 +110,58 @@ class VklassMediaSource(MediaSource):
             )
         entry_id, _, rest = item.identifier.partition("/")
         entry = self._entry(entry_id)
-        if rest.startswith(f"{SOURCE_FOLDER}/"):
-            return await self._browse_source(
-                entry, rest.removeprefix(f"{SOURCE_FOLDER}/")
+        if rest.startswith(f"{MONTH_FOLDER}/"):
+            return await self._browse_month(
+                entry, rest.removeprefix(f"{MONTH_FOLDER}/")
             )
         return await self._browse_entry(entry)
 
     async def _browse_entry(self, entry: VklassConfigEntry) -> BrowseMediaSource:
-        """One folder per news article or assignment, newest first."""
+        """One folder per month ("2026-12"), newest first."""
         refs = await entry.runtime_data.attachments.async_entries()
         _LOGGER.debug("Media source: browsing %d attachment(s)", len(refs))
-        sources: dict[str, str] = {}
-        for ref in refs:
-            sources.setdefault(ref.source, ref.source_title or ref.name)
+        months = sorted({ref.month for ref in refs if ref.month}, reverse=True)
         return _folder(
             entry.entry_id,
             entry.title,
             [
-                _folder(f"{entry.entry_id}/{SOURCE_FOLDER}/{source}", title, None)
-                for source, title in sources.items()
+                _folder(f"{entry.entry_id}/{MONTH_FOLDER}/{month}", month, None)
+                for month in months
             ],
         )
 
-    async def _browse_source(
-        self, entry: VklassConfigEntry, source: str
+    async def _browse_month(
+        self, entry: VklassConfigEntry, month: str
     ) -> BrowseMediaSource:
+        """The month's files, by news article or assignment and then by name."""
         refs = [
             ref
             for ref in await entry.runtime_data.attachments.async_entries()
-            if ref.source == source
+            if ref.month == month
         ]
-        title = refs[0].source_title if refs and refs[0].source_title else entry.title
         return _folder(
-            f"{entry.entry_id}/{SOURCE_FOLDER}/{source}",
-            title,
+            f"{entry.entry_id}/{MONTH_FOLDER}/{month}",
+            month,
             [
                 BrowseMediaSource(
                     domain=DOMAIN,
                     identifier=f"{entry.entry_id}/{ref.key}",
                     media_class=_media_class(ref),
                     media_content_type=ref.mime_type,
-                    title=ref.name,
+                    title=_title(ref),
                     can_play=True,
                     can_expand=False,
                 )
-                for ref in sorted(refs, key=lambda r: r.name.casefold())
+                for ref in sorted(
+                    refs,
+                    key=lambda r: (r.source_title.casefold(), r.name.casefold()),
+                )
             ],
         )
+
+
+def _title(ref: FileRef) -> str:
+    """The file's name, after its article's or assignment's title unless the name has it."""
+    if not ref.source_title or ref.source_title in ref.name:
+        return ref.name
+    return f"{ref.source_title}: {ref.name}"

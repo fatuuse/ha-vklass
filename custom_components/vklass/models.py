@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any, NotRequired, TypedDict
 
@@ -211,6 +211,8 @@ class ChildData:
     name: str = ""
     school_id: int | None = None
     caretime: str | None = None
+    # The day caretime was read: the welcome page shows today's time only
+    caretime_date: date | None = None
     check: str | None = None
     food: dict[str, list[str]] = field(default_factory=dict)
     school_candidates: list[int] = field(default_factory=list)
@@ -224,6 +226,8 @@ class ChildData:
     idrott_tomorrow: bool = False
     next_event: dict[str, Any] | None = None
     # Derived from the care schedule
+    # Today's care time: the welcome page's when read today, else the schedule's (from midnight)
+    caretime_shown: str | None = None
     care_today: dict[str, Any] = field(default_factory=dict)
     care_tomorrow: dict[str, Any] = field(default_factory=dict)
     care_week: list[dict[str, Any]] = field(default_factory=list)

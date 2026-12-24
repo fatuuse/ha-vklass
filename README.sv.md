@@ -45,6 +45,8 @@ I båda fallen sparas hemligheten som vanlig text i Home Assistants konfiguratio
 
 I samma dialogruta kan du välja vilka kalenderkategorier som visas i kalendern **Schema**. Du kan också dölja heldagshändelser som sträcker sig över flera dagar, till exempel hela terminer eller planeringar.
 
+Där finns också tre tal: dagar med nyheter (standard 7, 1–30), dagar bilagor sparas (standard 30, 1–365) och storlek på bilagecachen (standard 100 MB, 10–2000 MB).
+
 Barnen hittas på Vklass välkomstsida. Ett barn som nämns där men saknar kort får platshållarnamnet
 `Student <id>` tills kortet kan läsas.
 
@@ -56,6 +58,7 @@ Organisationerna i rullistan på Vklass inloggningssida finns listade i [ORGANIS
 - **Närvaro och omsorgstider:** var 15:e minut på vardagar kl. 07:00–08:30 och kl. 15:30–17:00, så att du
   kan se om ett barn har kommit eller blivit hämtat. Hoppas över dagar då inget barn har omsorg.
 - **Meddelanden och nyheter:** varje timme på vardagar, även nattetid vid cookie-inloggning (pausar 22–06 vid lösenordsinloggning). En gång per dag på helger, kl. 12. Den fulla uppdateringen hämtar dem också. Håller också sessionen vid liv. Den inaktiverade entiteten "Intervall meddelanden och nyheter" ändrar intervallet (15–240 minuter).
+- **Omsorgstid** byter till den nya dagen vid midnatt, från schemat som hämtades dagen innan. Från kl. 07 är det välkomstsidans tid igen.
 - **Nästa lektion** räknas om 10 minuter efter att varje lektion har börjat och strax efter att den har slutat.
 - **Andra klockberoende värden**, som idag, lunchbytet kl. 15:00 och veckan som visas från lördag, räknas om
   en gång i timmen från sparad data. Vklass anropas inte för detta.
@@ -145,7 +148,7 @@ actions:
 
 ## Bilagor
 
-Bilagor till nyheter och kommande uppgifter finns i mediabläddraren under **Vklass**, en mapp per nyhet eller uppgift, och kan ges till AI Task. De hämtas via integrationens Vklass-session första gången de öppnas, sparas i 30 dagar (högst 100 MB) i Home Assistants cachemapp och hämtas igen vid behov. De läggs inte i mediamappen. En hämtning som visar sig vara en webbsida (en inloggnings- eller felsida) sparas aldrig.
+Bilagor till nyheter och kommande uppgifter finns i mediabläddraren under **Vklass**, en mapp per månad (`2026-12`), och kan ges till AI Task. De hämtas via integrationens Vklass-session första gången de öppnas, sparas i 30 dagar (högst 100 MB, båda går att ändra under **Konfigurera**) i Home Assistants cachemapp och hämtas igen vid behov. De läggs inte i mediamappen. En hämtning som visar sig vara en webbsida (en inloggnings- eller felsida) sparas aldrig.
 
 Nyhetssensorns attribut och händelserna `new_article` och `new_assignment` har varje bilagas `media_content_id`. Nya uppgifters sidor läses för bilagor och bedömningstyp, högst 5 per uppdatering och varje sida en gång.
 
@@ -185,6 +188,30 @@ actions:
     data:
       title: "{{ trigger.to_state.attributes.title }}"
       message: "{{ summary.data }}"
+```
+
+## Hela texten i en nyhet eller uppgift (åtgärder)
+
+`vklass.get_article` ger en nyhetsartikel med hela texten och bilagorna, och `vklass.get_assignment` en uppgift med hela beskrivningen. Ange id från händelsen `new_article` eller `new_assignment`. Texten returneras bara och sparas aldrig i något tillstånd eller attribut. En artikel äldre än nyhetsdagarna hämtas från Vklass nyhetssida. En uppgift utanför den hämtade kalendern läses från sin egen sida, som saknar titel, datum och beskrivning.
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.vklass_events
+    not_from: unavailable
+conditions:
+  - "{{ trigger.to_state.attributes.event_type == 'new_article' }}"
+actions:
+  - action: vklass.get_article
+    data:
+      id: "{{ trigger.to_state.attributes.id }}"
+    response_variable: article
+  - action: ai_task.generate_data
+    data:
+      task_name: Sammanfatta skolnyhet
+      instructions: "Sammanfatta i tre korta punkter: {{ article.text }}"
+      attachments: "{{ article.files }}"
+    response_variable: summary
 ```
 
 ## Föreslagna notiser

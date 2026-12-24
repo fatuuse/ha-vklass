@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 import re
 from datetime import timedelta
-from typing import Final
+from typing import TYPE_CHECKING, Any, Final
 
 import voluptuous as vol
 from homeassistant.components.http.auth import async_sign_path
@@ -24,8 +24,12 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.util import dt as dt_util
 
+from .api import VklassAuthError, VklassConnectionError
 from .const import DOMAIN
 from .files import FileNotKnownError, file_view_path
+
+if TYPE_CHECKING:
+    from .coordinator import VklassConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -127,6 +131,109 @@ async def _handle_get_attachment_url(
     return {"url": url, "path": path, "expires": (dt_util.now() + expires).isoformat()}
 
 
+SERVICE_GET_ARTICLE: Final = "get_article"
+SERVICE_GET_ASSIGNMENT: Final = "get_assignment"
+_LOOKUP_ID: Final = "id"
+_LOOKUP_ENTRY: Final = "config_entry_id"
+GET_ITEM_SCHEMA: Final = vol.Schema(
+    {
+        vol.Required(_LOOKUP_ID): cv.positive_int,
+        vol.Optional(_LOOKUP_ENTRY): cv.string,
+    }
+)
+
+
+def _loaded_entries(
+    hass: HomeAssistant, entry_id: str | None
+) -> list[VklassConfigEntry]:
+    """The loaded Vklass entries to look in: the given one, or all of them."""
+    entries = [
+        entry
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if entry.state is ConfigEntryState.LOADED
+        and (entry_id is None or entry.entry_id == entry_id)
+    ]
+    if not entries:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="entry_not_loaded"
+        )
+    return entries
+
+
+async def _handle_get_article(
+    hass: HomeAssistant, call: ServiceCall
+) -> ServiceResponse:
+    """A news article with its full text, for automations such as an AI summary.
+
+    The text is only returned, never stored in a state or attribute. An article older than the
+    news days is fetched from Vklass.
+    """
+    article_id: int = call.data[_LOOKUP_ID]
+    for entry in _loaded_entries(hass, call.data.get(_LOOKUP_ENTRY)):
+        try:
+            article = await entry.runtime_data.async_get_article(article_id)
+        except (VklassAuthError, VklassConnectionError) as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="lookup_failed"
+            ) from err
+        if article is not None:
+            # dict[str, Any]: the values are JSON, but their TypedDict types are narrower
+            response: dict[str, Any] = {
+                "id": article_id,
+                "title": article.get("title"),
+                "publish_date": article.get("publish_date"),
+                "author": article.get("author"),
+                "children": list(article.get("children") or []),
+                "url": article.get("url"),
+                "intro": article.get("intro") or "",
+                # The full body. An article with only an intro has that as its text.
+                "text": article.get("text") or article.get("intro") or "",
+                "tags": article.get("tags"),
+                "files": _files(article.get("files")),
+            }
+            return response
+    raise HomeAssistantError(
+        translation_domain=DOMAIN, translation_key="article_not_found"
+    )
+
+
+async def _handle_get_assignment(
+    hass: HomeAssistant, call: ServiceCall
+) -> ServiceResponse:
+    """An assignment with its full description and attachments.
+
+    One outside the fetched calendar is read from its own page, which has no title, date or
+    description: those are then None.
+    """
+    assignment_id: int = call.data[_LOOKUP_ID]
+    for entry in _loaded_entries(hass, call.data.get(_LOOKUP_ENTRY)):
+        try:
+            assignment = await entry.runtime_data.async_get_assignment(assignment_id)
+        except (VklassAuthError, VklassConnectionError) as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="lookup_failed"
+            ) from err
+        if assignment is not None:
+            assignment["files"] = _files(assignment.get("files"))
+            return assignment
+    raise HomeAssistantError(
+        translation_domain=DOMAIN, translation_key="assignment_not_found"
+    )
+
+
+def _files(files: object) -> list[dict[str, Any]]:
+    """Attachments as media selector values, ready for AI Task. Never the Vklass link."""
+    return [
+        {
+            "media_content_id": file["media_content_id"],
+            "media_content_type": file.get("media_content_type", ""),
+            "metadata": {"title": file.get("name")},
+        }
+        for file in (files if isinstance(files, list) else [])
+        if isinstance(file, dict) and file.get("media_content_id")
+    ]
+
+
 def async_register_services(hass: HomeAssistant) -> None:
     """Register the integration's services, once per Home Assistant instance."""
     if hass.services.has_service(DOMAIN, SERVICE_SET_CARE_DAY):
@@ -140,6 +247,27 @@ def async_register_services(hass: HomeAssistant) -> None:
         SERVICE_GET_ATTACHMENT_URL,
         _attachment_url_handler,
         schema=GET_ATTACHMENT_URL_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+
+    async def _article_handler(call: ServiceCall) -> ServiceResponse:
+        return await _handle_get_article(hass, call)
+
+    async def _assignment_handler(call: ServiceCall) -> ServiceResponse:
+        return await _handle_get_assignment(hass, call)
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_ARTICLE,
+        _article_handler,
+        schema=GET_ITEM_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_ASSIGNMENT,
+        _assignment_handler,
+        schema=GET_ITEM_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
 

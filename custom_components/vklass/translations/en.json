@@ -36,7 +36,15 @@
         "description": "Choose which calendar categories to show and how to hide all-day events. School ids are found automatically. You can change these later under Configure.",
         "data": {
           "calendar_categories": "Calendar categories",
-          "hide_multiday_all_day": "Hide all-day events that span several days"
+          "hide_multiday_all_day": "Hide all-day events that span several days",
+          "news_days": "Days of news",
+          "attachment_days": "Days attachments are kept",
+          "attachment_cache_mb": "Attachment cache size"
+        },
+        "data_description": {
+          "news_days": "How many days back the news sensor shows articles (1–30).",
+          "attachment_days": "Downloaded attachments are removed after this many days (1–365).",
+          "attachment_cache_mb": "The oldest attachments are removed when the cache grows past this (10–2000 MB)."
         }
       }
     },
@@ -58,7 +66,15 @@
         "description": "School ids are found automatically. If a child has more than one possible school id, choose the right one. Leave a field empty to keep the automatic choice. Children without a school id have no grades or course data.",
         "data": {
           "calendar_categories": "Calendar categories",
-          "hide_multiday_all_day": "Hide all-day events that span several days"
+          "hide_multiday_all_day": "Hide all-day events that span several days",
+          "news_days": "Days of news",
+          "attachment_days": "Days attachments are kept",
+          "attachment_cache_mb": "Attachment cache size"
+        },
+        "data_description": {
+          "news_days": "How many days back the news sensor shows articles (1–30).",
+          "attachment_days": "Downloaded attachments are removed after this many days (1–365).",
+          "attachment_cache_mb": "The oldest attachments are removed when the cache grows past this (10–2000 MB)."
         }
       }
     }
@@ -144,7 +160,7 @@
         }
       },
       "news": {
-        "name": "News (last 7 days)"
+        "name": "News"
       },
       "care_time": {
         "name": "Care time"
@@ -247,6 +263,18 @@
     },
     "attachment_unavailable": {
       "message": "The attachment could not be downloaded from Vklass."
+    },
+    "entry_not_loaded": {
+      "message": "No loaded Vklass integration was found."
+    },
+    "lookup_failed": {
+      "message": "Could not fetch the item from Vklass. Try again later."
+    },
+    "article_not_found": {
+      "message": "The news article was not found."
+    },
+    "assignment_not_found": {
+      "message": "The assignment was not found."
     }
   },
   "issues": {
@@ -305,6 +333,34 @@
         "expires": {
           "name": "Valid for",
           "description": "Minutes the link works."
+        }
+      }
+    },
+    "get_article": {
+      "name": "Get news article",
+      "description": "A news article with its full text and attachments, for example for an AI summary. Articles older than the news days are fetched from Vklass. The text is only returned, never stored.",
+      "fields": {
+        "id": {
+          "name": "Article id",
+          "description": "The article's id, for example from the new_article event."
+        },
+        "config_entry_id": {
+          "name": "Vklass account",
+          "description": "The config entry to look in. Leave empty to look in all."
+        }
+      }
+    },
+    "get_assignment": {
+      "name": "Get assignment",
+      "description": "An assignment with its full description and attachments. One outside the fetched calendar is read from its own page, without title, date and description.",
+      "fields": {
+        "id": {
+          "name": "Assignment id",
+          "description": "The assignment's id, for example from the new_assignment event or the upcoming assignments sensor."
+        },
+        "config_entry_id": {
+          "name": "Vklass account",
+          "description": "The config entry to look in. Leave empty to look in all."
         }
       }
     }

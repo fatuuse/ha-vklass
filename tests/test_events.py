@@ -224,6 +224,7 @@ def test_new_assignment_inside_the_old_window() -> None:
     assert event.type == "new_assignment"
     assert event.data == {
         "child": "Alex",
+        "id": 9,
         "title": "Test assignment 9",
         "start": soon,
         "description": "Read chapter 3",

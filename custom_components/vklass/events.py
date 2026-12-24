@@ -131,6 +131,8 @@ def _child_snapshot(child: ChildData) -> _ChildSnapshot:
     }
     assignments = {
         _assignment_key(a): {
+            # For vklass.get_assignment
+            "id": a.get("id"),
             "title": a.get("title"),
             "start": a.get("start"),
             "description": _cut(a.get("description") or "", ASSIGNMENT_EVENT_TEXT_MAX),
