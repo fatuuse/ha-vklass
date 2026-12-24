@@ -34,10 +34,13 @@ from .api import (
     VklassAuthError,
     VklassConnectionError,
     VklassNotAvailableError,
+    assignment_url,
     client_for_data,
 )
 from .const import (
     ASSIGNMENT_DETAILS_PER_REFRESH,
+    ATTACHMENT_CACHE_MB_RANGE,
+    ATTACHMENT_DAYS_RANGE,
     CALENDAR_CATEGORIES,
     CALENDAR_DAYS,
     CALENDAR_RANGE_CACHE_TTL,
@@ -52,8 +55,13 @@ from .const import (
     KEEPALIVE_INTERVAL,
     KEEPALIVE_QUIET_END_HOUR,
     KEEPALIVE_QUIET_START_HOUR,
+    NEWS_DAYS_RANGE,
+    ONLINE_LOOKUP_TTL,
+    OPTION_ATTACHMENT_CACHE_MB,
+    OPTION_ATTACHMENT_DAYS,
     OPTION_CALENDAR_CATEGORIES,
     OPTION_HIDE_MULTIDAY_ALLDAY,
+    OPTION_NEWS_DAYS,
     OPTION_SCHOOL_IDS,
     PRESENCE_INTERVAL,
     RECOMPUTE_INTERVAL,
@@ -64,9 +72,12 @@ from .const import (
 from .events import Snapshot, VklassEvent, diff, snapshot
 from .files import (
     AttachmentCache,
+    FileRef,
     VklassAttachments,
     add_media_ids,
     cache_directory,
+    file_ref,
+    month_of,
 )
 from .models import (
     AbsenceReport,
@@ -76,9 +87,11 @@ from .models import (
     CareChild,
     ChildData,
     LeaveApplication,
+    NewsFile,
     NewsItem,
     VklassData,
 )
+from .settings import bounded_option
 from .summaries import (
     absence_calendar_items,
     care_today,
@@ -87,6 +100,7 @@ from .summaries import (
     next_calendar_event,
     next_lesson_boundary,
     parse_attendance,
+    shown_caretime,
     shown_week_monday,
     summarize_absences,
     summarize_assignments,
@@ -150,6 +164,9 @@ def _recompute(
         child.attendance_state = state.value if state is not None else None
         child.attendance_time = shown_time
         child.apply(summarize_care(child.care_raw, now.date()))
+        child.caretime_shown = shown_caretime(
+            child.caretime, child.caretime_date, child.care_today, now.date()
+        )
         child.apply(summarize_menu(child.food or {}, now))
         reports = child.absence_reports
         if reports is None:
@@ -180,22 +197,44 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         # A private session per config entry, so each account's cookies stay isolated from
         # one another and from any other integration using the shared HA session.
         session = async_create_clientsession(hass)
+        # Attachments: no cookie jar, only the session cookie is sent (see download_file)
+        file_session = async_create_clientsession(
+            hass, cookie_jar=aiohttp.DummyCookieJar()
+        )
+        # Closed when the entry unloads (also after a failed setup), not only when Home
+        # Assistant stops: a reload, for example after changing the options, makes new ones.
+        entry.async_on_unload(session.close)
+        entry.async_on_unload(file_session.close)
         self.client = client_for_data(
             session,
             entry.data,
             on_cookie_update=self._on_cookie_update,
             executor=hass.async_add_executor_job,
-            # Attachments: no cookie jar, only the session cookie is sent (see download_file)
-            file_session=async_create_clientsession(
-                hass, cookie_jar=aiohttp.DummyCookieJar()
-            ),
+            file_session=file_session,
         )
         # Attachments are downloaded on demand into Home Assistant's cache folder
         self.attachments = VklassAttachments(
             hass,
             self.client,
-            AttachmentCache(cache_directory(hass, entry.entry_id)),
+            AttachmentCache(
+                cache_directory(hass, entry.entry_id),
+                max_age=timedelta(
+                    days=bounded_option(
+                        entry.options, OPTION_ATTACHMENT_DAYS, ATTACHMENT_DAYS_RANGE
+                    )
+                ),
+                max_bytes=bounded_option(
+                    entry.options, OPTION_ATTACHMENT_CACHE_MB, ATTACHMENT_CACHE_MB_RANGE
+                )
+                * 1_048_576,
+            ),
         )
+        self.news_days = bounded_option(
+            entry.options, OPTION_NEWS_DAYS, NEWS_DAYS_RANGE
+        )
+        # Articles and assignments fetched online by the services: (when, result) by id
+        self._online_articles: dict[int, tuple[float, NewsItem | None]] = {}
+        self._online_assignments: dict[int, tuple[float, AssignmentDetails]] = {}
         # Options as they were when this coordinator was built. Used to tell option changes from data changes.
         self.applied_options = dict(entry.options)
         self._discovered: dict[int, list[int]] = {
@@ -254,6 +293,12 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         entry.async_on_unload(
             async_track_time_interval(
                 self.hass, self.async_presence_refresh, PRESENCE_INTERVAL
+            )
+        )
+        # A new day's care time and care tomorrow right after midnight, from the schedule
+        entry.async_on_unload(
+            async_track_time_change(
+                self.hass, self.async_recompute, hour=0, minute=0, second=5
             )
         )
         # Clock-dependent values, without network calls
@@ -475,7 +520,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
             return
         try:
             scoreboard = await self.client.get_scoreboard()
-            news = self._with_media_ids(await self.client.get_news())
+            news = self._with_media_ids(await self.client.get_news(self.news_days))
         except VklassAuthError:
             self._session_expired()
             return
@@ -723,6 +768,8 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         raw_children = await self.client.get_children(self._known_children())
         self._remember_children(raw_children)
         children = {key: ChildData.from_api(raw) for key, raw in raw_children.items()}
+        for child in children.values():
+            child.caretime_date = datetime.now().date()
         overrides: dict[str, int] = self.config_entry.options.get(OPTION_SCHOOL_IDS, {})
 
         # School ids: discovered automatically, kept if found, and overridable in the options flow.
@@ -843,7 +890,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
                 "Vklass refresh took %.0f s. Enable debug logging to see per-step timing.",
                 _elapsed,
             )
-        news = self._with_media_ids(await self.client.get_news())
+        news = self._with_media_ids(await self.client.get_news(self.news_days))
         return VklassData(
             updated_at=datetime.now().astimezone(),
             children=children,
@@ -857,6 +904,108 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
     def assignment_details(self) -> dict[int, AssignmentDetails]:
         """Assignment pages read so far, by assignment id."""
         return self._assignment_details
+
+    async def async_get_article(self, article_id: int) -> NewsItem | None:
+        """One news article with its full text: from the fetched news, else from Vklass.
+
+        An article older than the news days is fetched from the news page, at most once per
+        ONLINE_LOOKUP_TTL per article. Its attachments are remembered, so they can be opened.
+        """
+        if self.data is not None:
+            for article in self.data.news:
+                if article.get("id") == article_id:
+                    return article
+        cached = self._online_articles.get(article_id)
+        if (
+            cached is not None
+            and time.monotonic() - cached[0] < ONLINE_LOOKUP_TTL.total_seconds()
+        ):
+            return cached[1]
+        article = await self.client.get_article(article_id)
+        if article is not None:
+            files = article.get("files") or []
+            add_media_ids(files, self.config_entry.entry_id)
+            await self.attachments.async_remember(
+                refs_for(
+                    files,
+                    f"news-{article_id}",
+                    article.get("title"),
+                    article.get("publish_date"),
+                )
+            )
+        self._online_articles = _fresh(self._online_articles)
+        self._online_articles[article_id] = (time.monotonic(), article)
+        return article
+
+    async def async_get_assignment(self, assignment_id: int) -> dict[str, Any] | None:
+        """One assignment: from the calendar data, else its own page on Vklass.
+
+        From the page alone there is no title, date or description: those come from the calendar.
+        """
+        if self.data is not None:
+            for child in self.data.children.values():
+                for item in child.calendar_events:
+                    if (
+                        item.get("category") == "assignment"
+                        and item.get("id") == assignment_id
+                    ):
+                        return {
+                            "id": assignment_id,
+                            "child": child.name,
+                            "title": item.get("title"),
+                            "start": item.get("start"),
+                            "end": item.get("end"),
+                            "all_day": bool(item.get("all_day")),
+                            "description": item.get("description") or "",
+                            "url": item.get("url"),
+                            "kind": item.get("kind"),
+                            "subject": item.get("subject"),
+                            "assessment": item.get("assessment"),
+                            "files": list(item.get("files") or []),
+                        }
+        cached = self._online_assignments.get(assignment_id)
+        if (
+            cached is not None
+            and time.monotonic() - cached[0] < ONLINE_LOOKUP_TTL.total_seconds()
+        ):
+            details = cached[1]
+        else:
+            try:
+                details = await self.client.get_assignment(assignment_id)
+            except VklassNotAvailableError:
+                details = {
+                    "kind": None,
+                    "subject": None,
+                    "assessment": None,
+                    "files": [],
+                }
+            add_media_ids(details["files"], self.config_entry.entry_id)
+            await self.attachments.async_remember(
+                refs_for(details["files"], f"assignment-{assignment_id}", None, None)
+            )
+            self._online_assignments = _fresh(self._online_assignments)
+            self._online_assignments[assignment_id] = (time.monotonic(), details)
+        if (
+            details["kind"] is None
+            and details["subject"] is None
+            and not details["files"]
+        ):
+            # Not an assignment this account can open
+            return None
+        return {
+            "id": assignment_id,
+            "child": None,
+            "title": None,
+            "start": None,
+            "end": None,
+            "all_day": None,
+            "description": None,
+            "url": assignment_url(assignment_id),
+            "kind": details["kind"],
+            "subject": details["subject"],
+            "assessment": details["assessment"],
+            "files": list(details["files"]),
+        }
 
     def _with_media_ids(self, news: list[NewsItem]) -> list[NewsItem]:
         """Give the news' attachments media source ids, for the sensor's attributes."""
@@ -938,6 +1087,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
             new = fresh.get(key)
             if new is not None:
                 child.caretime = new["caretime"]
+                child.caretime_date = now.date()
                 child.check = new["check"]
                 child.food = new["food"]
             if care is not None:
@@ -1042,3 +1192,26 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
             _LOGGER.debug("No courses for a child: %s", err)
             data.update(summarize_courses(None))
         return data
+
+
+def refs_for(
+    files: list[NewsFile], source: str, title: object, date: object
+) -> list[FileRef]:
+    """FileRefs for a looked-up item's attachments on files.vklass.se."""
+    month = month_of(date) or datetime.now().strftime("%Y-%m")
+    return [
+        ref
+        for file in files
+        if (ref := file_ref(file.get("url"), file.get("name"), source, title, month))
+        is not None
+    ]
+
+
+def _fresh[T](cache: dict[int, tuple[float, T]]) -> dict[int, tuple[float, T]]:
+    """The entries of an online lookup cache that are still fresh."""
+    now = time.monotonic()
+    return {
+        key: value
+        for key, value in cache.items()
+        if now - value[0] < ONLINE_LOOKUP_TTL.total_seconds()
+    }

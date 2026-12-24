@@ -64,6 +64,8 @@ class FakeVklassClient:
         self.care_forbidden = False
         # Tests may add news articles between refreshes
         self.news: list[dict[str, Any]] = []
+        # Articles only on Vklass' news page, older than the news days
+        self.old_news: list[dict[str, Any]] = []
         # Tests may add or remove children between refreshes
         self.children: dict[str, dict[str, Any]] = {
             str(STUDENT_A): make_child(STUDENT_A, "Test Child A"),
@@ -146,9 +148,19 @@ class FakeVklassClient:
         self.calls.append("download")
         return b"%PDF-test\n%%EOF"
 
-    async def get_news(self) -> list[dict[str, Any]]:
+    async def get_news(self, days: int = 7) -> list[dict[str, Any]]:
         self.calls.append("news")
         return list(self.news)
+
+    async def get_article(self, article_id: int) -> dict[str, Any] | None:
+        self.calls.append("article")
+        return next((dict(a) for a in self.old_news if a.get("id") == article_id), None)
+
+    async def get_assignment(self, assignment_id: int) -> dict[str, Any]:
+        self.calls.append("assignment")
+        if assignment_id != 7:
+            return {"kind": None, "subject": None, "assessment": None, "files": []}
+        return {"kind": "Prov", "subject": "Matematik", "assessment": None, "files": []}
 
 
 def make_entry() -> MockConfigEntry:

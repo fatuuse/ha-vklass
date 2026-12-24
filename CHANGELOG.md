@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.5.1
+
+**Attachments**
+- Downloads work: files.vklass.se answers HTTP 403 when the other Vklass cookies come along, so files are fetched with a Referer from Vklass and only the session cookie, through a session without its own cookie jar. `scripts/file_check.py` tests a download step by step without Home Assistant.
+- Downloads that are cut off (fewer bytes than announced, a PDF without its end marker) are never saved. A refused file never asks for re-authentication.
+- The media browser has one folder per month (`2026-12`), newest first, each file after its article's or assignment's title.
+- A download in progress is no longer removed by the clean-up after a refresh.
+
+**Actions**
+- New actions `vklass.get_article` and `vklass.get_assignment`: the full text, description and attachments (ready for AI Task) by id, only returned, never stored. An older article is fetched from the news page, an assignment outside the calendar from its own page, each at most once per 10 minutes.
+- `new_assignment` carries the assignment's `id`.
+
+**Settings** (under Configure)
+- Days of news (7, 1–30), days attachments are kept (30, 1–365) and the attachment cache size (100 MB, 10–2000 MB). The news sensor is now named **News**.
+
+**Other**
+- The **Update** button is under Controls instead of Configuration.
+- **Care time** switches to the new day at midnight, from the schedule already fetched, instead of showing yesterday's time until 07:00. Care tomorrow and the week also move at midnight.
+- **Next lesson** has the lesson's `code` (room or course code) as an attribute.
+- The integration's HTTP sessions are closed when the entry unloads, for example on a reload after changing the options, instead of only when Home Assistant stops.
+- Debug lines that repeated on every refresh (care schedule keys, welcome cards matched by name) are written once, and again only if they change.
+
 ## 0.5.0
 
 **Events**
@@ -18,10 +40,9 @@
 - The calendar view is answered from the fetched data, or from a 10-minute cache, instead of asking Vklass each time.
 
 **Attachments**
-- Attachments of news and assignments, and the pictures of news articles, are in the media browser (one folder per article or assignment) and can be given to AI Task.
+- Attachments of news and assignments, and the pictures of news articles, are in the media browser and can be given to AI Task.
 - They are downloaded through the integration's session when opened and kept in `<config>/.cache/vklass/` for 30 days or up to 100 MB. A removed file is downloaded again when needed.
-- Downloads that are web pages instead of files, or cut off (fewer bytes than announced, a PDF without its end marker), are never saved. A refused file never asks for re-authentication.
-- Files are fetched with a Referer from Vklass and only the session cookie, through a session without its own cookie jar: files.vklass.se answers HTTP 403 when the other Vklass cookies come along. `scripts/file_check.py` tests a download step by step without Home Assistant.
+- Downloads that are web pages instead of files are never saved.
 - New action `vklass.get_attachment_url`: a signed, time-limited link for notifications, never stored in a state or attribute.
 
 **News and attendance**

@@ -45,6 +45,8 @@ Either way, the secret is stored in plain text in Home Assistant's configuration
 
 In the same dialog you can choose which calendar categories appear in the **Schedule** calendar. You can also hide all-day events that span several days, such as whole terms or plans.
 
+Three numbers can be set there too: days of news (default 7, 1–30), days attachments are kept (default 30, 1–365) and the attachment cache size (default 100 MB, 10–2000 MB).
+
 Children are found on the Vklass welcome page. A child that is referenced there but has no card
 gets the placeholder name `Student <id>` until its card can be read.
 
@@ -56,6 +58,7 @@ The organisations in the drop-down list on the Vklass login page are listed in [
 - **Attendance and care times:** every 15 minutes on weekdays from 07:00 to 08:30 and from 15:30 to 17:00, so you
   can see whether a child has arrived or been picked up. Skipped on days when no child has care.
 - **Messages and news:** every hour on weekdays, also overnight with a cookie login (paused 22–06 with a password login). Once a day on weekends, at 12:00. The full refreshes also fetch them. It also keeps the session alive. The disabled entity "Messages and news interval" changes the interval (15–240 minutes).
+- **Care time** switches to the new day at midnight, from the schedule fetched the day before. From 07:00 it is the welcome page's time again.
 - **Next lesson** is recalculated 10 minutes after each lesson starts, and just after it ends.
 - **Other clock-dependent values** such as today, the lunch switch at 15:00 and the week shown from Saturday are
   recalculated once an hour from stored data. Vklass is not called for this.
@@ -145,7 +148,7 @@ actions:
 
 ## Attachments
 
-Attachments of the news and of upcoming assignments are in the media browser under **Vklass**, one folder per article or assignment, and can be given to AI Task. They are downloaded through the integration's Vklass session the first time they are opened, kept for 30 days (at most 100 MB) in Home Assistant's cache folder, and downloaded again when needed. They are not put in the media folder. A download that turns out to be a web page (a sign-in or error page) is never saved.
+Attachments of the news and of upcoming assignments are in the media browser under **Vklass**, one folder per month (`2026-12`), and can be given to AI Task. They are downloaded through the integration's Vklass session the first time they are opened, kept for 30 days (at most 100 MB, both settable under **Configure**) in Home Assistant's cache folder, and downloaded again when needed. They are not put in the media folder. A download that turns out to be a web page (a sign-in or error page) is never saved.
 
 The news sensor's attributes and the `new_article` and `new_assignment` events carry each attachment's `media_content_id`. The pages of new assignments are read for their attachments and assessment type, at most 5 per refresh and each one once.
 
@@ -185,6 +188,30 @@ actions:
     data:
       title: "{{ trigger.to_state.attributes.title }}"
       message: "{{ summary.data }}"
+```
+
+## Full text of an article or assignment (actions)
+
+`vklass.get_article` returns a news article with its full text and attachments, and `vklass.get_assignment` an assignment with its full description. Give the id from the `new_article` or `new_assignment` event. The text is only returned, never stored in a state or attribute. An article older than the news days is fetched from the Vklass news page. An assignment outside the fetched calendar is read from its own page, which has no title, date or description.
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.vklass_events
+    not_from: unavailable
+conditions:
+  - "{{ trigger.to_state.attributes.event_type == 'new_article' }}"
+actions:
+  - action: vklass.get_article
+    data:
+      id: "{{ trigger.to_state.attributes.id }}"
+    response_variable: article
+  - action: ai_task.generate_data
+    data:
+      task_name: Summarize school news
+      instructions: "Summarize in three short points: {{ article.text }}"
+      attachments: "{{ article.files }}"
+    response_variable: summary
 ```
 
 ## Suggested notifications

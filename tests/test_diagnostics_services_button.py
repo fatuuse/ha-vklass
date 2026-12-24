@@ -293,6 +293,7 @@ def _bare_coordinator():
     coordinator._issue_id = "session_expired_test"
     coordinator._expired_logged = False
     coordinator._keepalive_interval = coordinator_module.KEEPALIVE_INTERVAL
+    coordinator.news_days = coordinator_module.NEWS_DAYS_RANGE[0]
     coordinator._keepalive_unsub = None
     coordinator.data = None
     coordinator._retry_unsub = None
@@ -386,7 +387,8 @@ async def test_async_start_registers_timers_and_listener_for_unload():
         add_update_listener=lambda listener: lambda: None,
     )
     coordinator.async_start(entry)
-    assert len(unloads) == 7
+    # Includes the recompute right after midnight
+    assert len(unloads) == 8
 
 
 class _LightClient:
@@ -398,7 +400,7 @@ class _LightClient:
             raise self.error
         return {"messages": 3, "notifications": 1}
 
-    async def get_news(self) -> list[dict[str, str]]:
+    async def get_news(self, days: int = 7) -> list[dict[str, str]]:
         return [{"title": "Test news", "published": "2026-12-04", "intro": "x"}]
 
 

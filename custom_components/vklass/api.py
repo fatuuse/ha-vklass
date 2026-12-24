@@ -499,7 +499,7 @@ class VklassClient:
                     known, card.name
                 )
                 if student_id is not None:
-                    _LOGGER.debug("A welcome card had no student id: matched by name")
+                    _debug_once("A welcome card had no student id: matched by name")
             if not card.name or student_id is None:
                 _LOGGER.debug(
                     "Skipping a welcome card (name found: %s, student id found: %s)",
@@ -536,8 +536,24 @@ class VklassClient:
 
     # end of _parse_children - the VklassConnectionError catch is in get_children
 
-    async def get_news(self) -> list[NewsItem]:
-        """Return news articles published within the last NEWS_DAYS days.
+    async def get_news(self, days: int = NEWS_DAYS) -> list[NewsItem]:
+        """Return news articles published within the last days days."""
+        articles = await self._news_articles()
+        cutoff = (datetime.now() - timedelta(days=days)).date()
+        news = await self._in_executor(_recent_news, articles, cutoff)
+        _LOGGER.debug("News: %d articles in the last %d days", len(news), days)
+        return news
+
+    async def get_article(self, article_id: int) -> NewsItem | None:
+        """One article from the news page, however old, or None if the page does not have it."""
+        for article in await self._news_articles():
+            if article.get("id") == article_id:
+                return await self._in_executor(_news_entry, article)
+        _LOGGER.debug("News: the requested article is not on the news page")
+        return None
+
+    async def _news_articles(self) -> list[dict[str, Any]]:
+        """The articles on the news page, as Vklass' own data.
 
         The news page carries the articles as data. If that data is missing, the welcome page carries
         the same articles, one per block, and they are used instead.
@@ -554,11 +570,11 @@ class VklassClient:
                     "Could not find news data on the Vklass news page or the welcome page"
                 )
                 return []
+        return articles
 
-        cutoff = (datetime.now() - timedelta(days=NEWS_DAYS)).date()
-        news = await self._in_executor(_recent_news, articles, cutoff)
-        _LOGGER.debug("News: %d articles in the last %d days", len(news), NEWS_DAYS)
-        return news
+    async def get_assignment(self, assignment_id: int) -> AssignmentDetails:
+        """Kind, subject, assessment and attachments of one assignment, from its own page."""
+        return await self.get_assignment_details(assignment_url(assignment_id))
 
     async def get_calendar(
         self,
@@ -1072,7 +1088,7 @@ def parse_care_schedule(page: str) -> dict[int, CareChild]:
             f"(escape {near!r})" if near else "",
         )
         raise VklassConnectionError("Could not decode care schedule data") from err
-    _LOGGER.debug(
+    _debug_once(
         "Care schedule model keys: %s",
         sorted(k for k in model if not isinstance(model[k], (list, dict)) or model[k]),
     )
@@ -1384,6 +1400,24 @@ FILE_HEADERS: Final = {
     "Sec-Fetch-Site": "same-site",
     "Sec-Fetch-Mode": "no-cors",
 }
+
+
+# Debug lines already written since Home Assistant started (see _debug_once)
+_LOGGED_ONCE: Final[set[str]] = set()
+
+
+def _debug_once(message: str, *args: object) -> None:
+    """A debug line that would repeat on every refresh: written once, and again if it changes."""
+    line = message % args
+    if line in _LOGGED_ONCE:
+        return
+    _LOGGED_ONCE.add(line)
+    _LOGGER.debug("%s (shown once)", line)
+
+
+def assignment_url(assignment_id: int) -> str:
+    """The assignment's own page on Vklass."""
+    return f"{BASE_URL}/Calendar/Assignment/{assignment_id}"
 
 
 def is_file_url(url: str) -> bool:

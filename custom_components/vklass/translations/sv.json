@@ -36,7 +36,15 @@
         "description": "Välj vilka kalenderkategorier som ska visas och om heldagshändelser som pågår flera dygn ska döljas. Skol-id hittas automatiskt. Du kan ändra detta senare under Konfigurera.",
         "data": {
           "calendar_categories": "Kalenderkategorier",
-          "hide_multiday_all_day": "Dölj heldagshändelser som pågår flera dygn"
+          "hide_multiday_all_day": "Dölj heldagshändelser som pågår flera dygn",
+          "news_days": "Dagar med nyheter",
+          "attachment_days": "Dagar bilagor sparas",
+          "attachment_cache_mb": "Storlek på bilagecachen"
+        },
+        "data_description": {
+          "news_days": "Hur många dagar bakåt nyhetssensorn visar artiklar (1–30).",
+          "attachment_days": "Hämtade bilagor tas bort efter så här många dagar (1–365).",
+          "attachment_cache_mb": "De äldsta bilagorna tas bort när cachen blir större än så här (10–2000 MB)."
         }
       }
     },
@@ -58,7 +66,15 @@
         "description": "Skol-id hittas automatiskt. Om en elev har fler än ett möjligt skol-id väljer du rätt här. Lämna fältet tomt för att behålla det automatiska valet. Elever utan skol-id får inga betyg- eller ämnesdata.",
         "data": {
           "calendar_categories": "Kalenderkategorier",
-          "hide_multiday_all_day": "Dölj heldagshändelser som pågår flera dygn"
+          "hide_multiday_all_day": "Dölj heldagshändelser som pågår flera dygn",
+          "news_days": "Dagar med nyheter",
+          "attachment_days": "Dagar bilagor sparas",
+          "attachment_cache_mb": "Storlek på bilagecachen"
+        },
+        "data_description": {
+          "news_days": "Hur många dagar bakåt nyhetssensorn visar artiklar (1–30).",
+          "attachment_days": "Hämtade bilagor tas bort efter så här många dagar (1–365).",
+          "attachment_cache_mb": "De äldsta bilagorna tas bort när cachen blir större än så här (10–2000 MB)."
         }
       }
     }
@@ -144,7 +160,7 @@
         }
       },
       "news": {
-        "name": "Nyheter (senaste 7 dagarna)"
+        "name": "Nyheter"
       },
       "care_time": {
         "name": "Omsorgstid"
@@ -247,6 +263,18 @@
     },
     "attachment_unavailable": {
       "message": "Bilagan kunde inte hämtas från Vklass."
+    },
+    "entry_not_loaded": {
+      "message": "Ingen laddad Vklass-integration hittades."
+    },
+    "lookup_failed": {
+      "message": "Det gick inte att hämta från Vklass. Försök igen senare."
+    },
+    "article_not_found": {
+      "message": "Nyhetsartikeln hittades inte."
+    },
+    "assignment_not_found": {
+      "message": "Uppgiften hittades inte."
     }
   },
   "issues": {
@@ -305,6 +333,34 @@
         "expires": {
           "name": "Giltig i",
           "description": "Antal minuter länken fungerar."
+        }
+      }
+    },
+    "get_article": {
+      "name": "Hämta nyhetsartikel",
+      "description": "En nyhetsartikel med hela texten och bilagorna, till exempel för en AI-sammanfattning. Artiklar äldre än nyhetsdagarna hämtas från Vklass. Texten returneras bara och sparas aldrig.",
+      "fields": {
+        "id": {
+          "name": "Artikel-id",
+          "description": "Artikelns id, till exempel från new_article-händelsen."
+        },
+        "config_entry_id": {
+          "name": "Vklass-konto",
+          "description": "Integrationen att leta i. Lämna tomt för att leta i alla."
+        }
+      }
+    },
+    "get_assignment": {
+      "name": "Hämta uppgift",
+      "description": "En uppgift med hela beskrivningen och bilagorna. En uppgift utanför den hämtade kalendern läses från sin egen sida, utan titel, datum och beskrivning.",
+      "fields": {
+        "id": {
+          "name": "Uppgifts-id",
+          "description": "Uppgiftens id, till exempel från new_assignment-händelsen eller sensorn Kommande uppgifter."
+        },
+        "config_entry_id": {
+          "name": "Vklass-konto",
+          "description": "Integrationen att leta i. Lämna tomt för att leta i alla."
         }
       }
     }

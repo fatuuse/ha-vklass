@@ -241,10 +241,17 @@ async def test_options_flow_saves_settings(
     assert result["step_id"] == "init"
     user_input = result["data_schema"]({})
     user_input[OPTION_HIDE_MULTIDAY_ALLDAY] = True
+    # The number settings start at their defaults
+    assert user_input["news_days"] == 7
+    assert user_input["attachment_cache_mb"] == 100
+    user_input["attachment_days"] = 10
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], user_input
     )
     await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options[OPTION_HIDE_MULTIDAY_ALLDAY] is True
+    assert entry.options["attachment_days"] == 10
+    # The entry reloads with the new setting
+    assert entry.runtime_data.attachments.cache.max_days == 10
     await _unload_all(hass)

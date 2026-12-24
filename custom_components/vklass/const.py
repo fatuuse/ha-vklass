@@ -58,7 +58,8 @@ CALENDAR_DAYS: Final = 14
 ASSIGNMENT_TEXT_MAX: Final = 1000
 ASSIGNMENT_EVENT_TEXT_MAX: Final = 300
 
-# Attachments are downloaded on demand and kept on disk this long, or until the cache is full
+# Attachments are downloaded on demand and kept on disk this long, or until the cache is full.
+# Both can be changed in the options (OPTION_ATTACHMENT_DAYS, OPTION_ATTACHMENT_CACHE_MB).
 ATTACHMENT_MAX_AGE: Final = timedelta(days=30)
 ATTACHMENT_CACHE_MAX_BYTES: Final = 100 * 1024 * 1024
 # Larger files are not downloaded
@@ -71,7 +72,18 @@ CALENDAR_RANGE_CACHE_TTL: Final = timedelta(minutes=10)
 REQUEST_TIMEOUT: Final = 20
 IDROTT_CODE: Final = "idh"
 LESSON_EVENT_TYPE: Final = 1
+# Days of news shown. Can be changed in the options (OPTION_NEWS_DAYS).
 NEWS_DAYS: Final = 7
+
+# Options with limits: (default, min, max)
+OPTION_NEWS_DAYS: Final = "news_days"
+NEWS_DAYS_RANGE: Final = (NEWS_DAYS, 1, 30)
+OPTION_ATTACHMENT_DAYS: Final = "attachment_days"
+ATTACHMENT_DAYS_RANGE: Final = (ATTACHMENT_MAX_AGE.days, 1, 365)
+OPTION_ATTACHMENT_CACHE_MB: Final = "attachment_cache_mb"
+ATTACHMENT_CACHE_MB_RANGE: Final = (ATTACHMENT_CACHE_MAX_BYTES // 1_048_576, 10, 2000)
+# An article or assignment fetched online by a service is reused this long
+ONLINE_LOOKUP_TTL: Final = timedelta(minutes=10)
 
 # Options key: {"<student id>": <elementary school id>}
 OPTION_SCHOOL_IDS: Final = "school_ids"

@@ -4,7 +4,8 @@ Files on files.vklass.se need the Vklass session, so they are fetched through th
 client, only when someone opens one (media browser, AI Task, a link in a notification). They are
 kept in Home Assistant's cache folder, not in the media folder, named by Vklass' own file id.
 
-A file is kept for ATTACHMENT_MAX_AGE, or until the cache passes ATTACHMENT_CACHE_MAX_BYTES. A file
+A file is kept for ATTACHMENT_MAX_AGE, or until the cache passes ATTACHMENT_CACHE_MAX_BYTES (both
+can be changed in the options). A file
 that was removed is downloaded again when it is opened, as long as its link is known: the index
 keeps the name and link of every file seen in the news and assignments for the same time.
 """
@@ -15,6 +16,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import shutil
 import time
 from collections.abc import Iterable
@@ -43,6 +45,10 @@ _LOGGER = logging.getLogger(__name__)
 
 INDEX_FILE: Final = "index.json"
 PART_SUFFIX: Final = ".part"
+# A part file older than this is from an aborted download: no download takes this long
+PART_MAX_AGE: Final = 600.0
+# "2026-12" from a date or date-time such as "2026-12-18T08:00:00"
+_MONTH_RE: Final = re.compile(r"^(\d{4}-\d{2})-\d{2}")
 
 
 class CacheState(StrEnum):
@@ -82,6 +88,8 @@ class FileRef:
     # Where it was attached: "news-<id>" or "assignment-<id>", and that item's title
     source: str = ""
     source_title: str = ""
+    # The news article's or assignment's month, "2026-12": the folder in the media browser
+    month: str = ""
 
     @property
     def key(self) -> str:
@@ -93,8 +101,18 @@ class FileRef:
         return mime_type(self.ext)
 
 
+def month_of(value: object) -> str:
+    """ "2026-12" from an ISO date or date-time, else ""."""
+    match = _MONTH_RE.match(value) if isinstance(value, str) else None
+    return match.group(1) if match else ""
+
+
 def file_ref(
-    url: object, name: object, source: str = "", source_title: object = ""
+    url: object,
+    name: object,
+    source: str = "",
+    source_title: object = "",
+    month: str = "",
 ) -> FileRef | None:
     """A FileRef for a link to files.vklass.se, else None."""
     if not isinstance(url, str):
@@ -105,7 +123,7 @@ def file_ref(
     guid, ext = match.group(1).lower(), match.group(2).lower()
     shown = name.strip() if isinstance(name, str) and name.strip() else f"{guid}.{ext}"
     title = source_title if isinstance(source_title, str) else ""
-    return FileRef(guid, ext, shown, url, source, title)
+    return FileRef(guid, ext, shown, url, source, title, month)
 
 
 def known_files(data: VklassData | None) -> dict[str, FileRef]:
@@ -120,6 +138,7 @@ def known_files(data: VklassData | None) -> dict[str, FileRef]:
                 file.get("name"),
                 f"news-{article.get('id')}",
                 article.get("title"),
+                month_of(article.get("publish_date")),
             )
             if ref is not None:
                 found.setdefault(ref.key, ref)
@@ -131,6 +150,7 @@ def known_files(data: VklassData | None) -> dict[str, FileRef]:
                     file.get("name"),
                     f"assignment-{item.get('id')}",
                     item.get("title"),
+                    month_of(item.get("start")),
                 )
                 if ref is not None:
                     found.setdefault(ref.key, ref)
@@ -162,12 +182,13 @@ def file_view_path(entry_id: str, key: str) -> str:
     return f"/api/{DOMAIN}/file/{entry_id}/{key}"
 
 
-class _IndexEntry(TypedDict):
+class _IndexEntry(TypedDict, total=False):
     name: str
     url: str
     seen: float
     source: str
     source_title: str
+    month: str
 
 
 class AttachmentCache:
@@ -182,6 +203,7 @@ class AttachmentCache:
         self.directory = directory
         self._max_age = max_age.total_seconds()
         self._max_bytes = max_bytes
+        self.max_days = max_age.days
 
     @property
     def _index_path(self) -> Path:
@@ -214,6 +236,7 @@ class AttachmentCache:
                 "seen": now,
                 "source": ref.source,
                 "source_title": ref.source_title,
+                "month": ref.month,
             }
         self._write_index(index)
 
@@ -221,11 +244,16 @@ class AttachmentCache:
     def _ref(key: str, entry: object) -> FileRef | None:
         if not isinstance(entry, dict):
             return None
+        # Entries written before 0.5.1 have no month: the month the link was last seen
+        month = entry.get("month")
+        if not isinstance(month, str) or not month:
+            month = time.strftime("%Y-%m", time.localtime(float(entry.get("seen", 0))))
         ref = file_ref(
             entry.get("url"),
             entry.get("name"),
             str(entry.get("source") or ""),
             entry.get("source_title"),
+            month,
         )
         return ref if ref is not None and ref.key == key else None
 
@@ -295,7 +323,11 @@ class AttachmentCache:
             if path.name == INDEX_FILE or not path.is_file():
                 continue
             stat = path.stat()
-            if path.name.endswith(PART_SUFFIX) or now - stat.st_mtime > self._max_age:
+            age = now - stat.st_mtime
+            # A part file is left over from an aborted download, unless one is being written now
+            if (
+                path.name.endswith(PART_SUFFIX) and age > PART_MAX_AGE
+            ) or age > self._max_age:
                 path.unlink(missing_ok=True)
                 removed += 1
             else:
@@ -360,6 +392,13 @@ class VklassAttachments:
         except OSError as err:
             _LOGGER.debug("Attachment cache: could not write the index: %s", err)
 
+    async def async_remember(self, refs: Iterable[FileRef]) -> None:
+        """Remember files found by a lookup outside the current data, so they can be opened."""
+        try:
+            await self._hass.async_add_executor_job(self.cache.remember, list(refs))
+        except OSError as err:
+            _LOGGER.debug("Attachment cache: could not write the index: %s", err)
+
     async def async_entries(self) -> list[FileRef]:
         """Attachments of the last ATTACHMENT_MAX_AGE, for the media browser."""
         return await self._hass.async_add_executor_job(self.cache.entries)
@@ -393,7 +432,7 @@ class VklassAttachments:
         _LOGGER.debug(
             "Attachment %s: unknown, neither in the current news nor in the last %d days",
             short_file_key(key),
-            ATTACHMENT_MAX_AGE.days,
+            self.cache.max_days,
         )
         raise FileNotKnownError(key)
 

@@ -328,6 +328,9 @@ def test_single_lesson_has_no_separator_and_cancelled_is_ignored():
     block = summaries.summarize_calendar(events, NOW)["next_event"]
     assert block["title"] == "08:15 Test Lesson A"
     assert block["conflict"] is False
+    # The room or course code is shown too
+    assert block["code"] == "A"
+    assert block["events"][0]["code"] == "A"
 
 
 async def test_calendar_request_uses_requested_window_and_categories():
@@ -439,3 +442,26 @@ def test_courses_with_js_escaped_json_are_read():
     parsed = api.parse_courses(page)
     assert parsed["school_id"] == SCHOOL
     assert parsed["courses"][0]["judgement"].startswith('Very "good"')
+
+
+def test_care_time_comes_from_the_schedule_after_midnight():
+    """The welcome page is read from 07:00: before that the schedule has the new day."""
+    today = date(2026, 12, 22)
+    planned = {"start": "07:30", "end": "16:00", "on_leave": False, "closed": False}
+    # Read today: the welcome page's time
+    assert (
+        summaries.shown_caretime("08:00-15:30", today, planned, today) == "08:00-15:30"
+    )
+    # Read yesterday: today's time in the schedule
+    yesterday = date(2026, 12, 21)
+    assert (
+        summaries.shown_caretime("08:00-15:30", yesterday, planned, today)
+        == "07:30-16:00"
+    )
+    # No care today
+    off = {**planned, "on_leave": True}
+    assert summaries.shown_caretime("08:00-15:30", yesterday, off, today) is None
+    assert (
+        summaries.shown_caretime("08:00-15:30", yesterday, {"state": "Unknown"}, today)
+        is None
+    )

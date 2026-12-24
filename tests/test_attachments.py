@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import os
 import pathlib
@@ -54,7 +55,10 @@ def test_cache_stores_reuses_and_knows_links(tmp_path: pathlib.Path) -> None:
     assert cache.get(ref) == path
     # The link is kept, so the file can be downloaded again after it is removed
     path.unlink()
-    assert cache.lookup(ref.key) == ref
+    # A file without a month of its own gets the month its link was seen
+    assert cache.lookup(ref.key) == dataclasses.replace(
+        ref, month=time.strftime("%Y-%m")
+    )
     assert cache.lookup("../index.json") is None
 
 
@@ -69,12 +73,24 @@ def test_cleanup_by_age_and_size(tmp_path: pathlib.Path) -> None:
     # Oldest first: 8 days (too old), 2 days and 1 day
     for path, days in zip(paths, (8, 2, 1), strict=True):
         os.utime(path, (now - days * 86400, now - days * 86400))
-    (tmp_path / "half.pdf.part").write_bytes(b"x")
+    aborted = tmp_path / "half.pdf.part"
+    aborted.write_bytes(b"x")
+    os.utime(aborted, (now - 3600, now - 3600))
     stats = cache.cleanup()
-    # The 8-day-old file, the partial file, and the 2-day-old one to fit 10 bytes
+    # The 8-day-old file, the aborted part file, and the 2-day-old one to fit 10 bytes
     assert stats.removed == 3
     assert (stats.files, stats.bytes, stats.links) == (1, 6, 3)
     assert [p.exists() for p in paths] == [False, False, True]
+    assert not aborted.exists()
+
+
+def test_a_download_in_progress_is_not_removed(tmp_path: pathlib.Path) -> None:
+    """The clean-up after a refresh can run while an attachment is being downloaded."""
+    cache = files.AttachmentCache(tmp_path)
+    writing = tmp_path / "now.pdf.part"
+    writing.write_bytes(b"x")
+    assert cache.cleanup().removed == 0
+    assert writing.exists()
 
 
 def test_old_links_are_forgotten(tmp_path: pathlib.Path) -> None:
@@ -563,3 +579,56 @@ def test_pdf_end_marker() -> None:
     assert filetypes.incomplete("pdf", b"%PDF-1.7 half")
     assert not filetypes.incomplete("pdf", b"%PDF-1.7 ... %%EOF\r\n")
     assert not filetypes.incomplete("png", b"\x89PNG")
+
+
+def test_files_get_the_month_of_their_article_or_assignment() -> None:
+    assert files.month_of("2026-12-18") == "2026-12"
+    assert files.month_of("2026-12-18T08:00:00+01:00") == "2026-12"
+    assert files.month_of("18 dec") == ""
+    assert files.month_of(None) == ""
+    models = importlib.import_module(f"{PKG}.models")
+    child = models.ChildData(
+        id=1,
+        name="Alex",
+        calendar_events=[
+            {
+                "id": 7,
+                "title": "Glosor",
+                "start": "2027-01-04T08:00:00",
+                "files": [{"name": "G.pdf", "url": URL.replace("DED2", "AAA2")}],
+            }
+        ],
+    )
+    data = models.VklassData(
+        children={"1": child},
+        news=[
+            {
+                "id": 1,
+                "title": "Letter",
+                "publish_date": "2026-12-18",
+                "files": [{"name": "L.pdf", "url": URL}],
+            }
+        ],
+        news_summary=models.NewsSummary(count=1, articles=[], latest_text=""),
+        scoreboard={},
+    )
+    months = {ref.source: ref.month for ref in files.known_files(data).values()}
+    assert months == {"news-1": "2026-12", "assignment-7": "2027-01"}
+
+
+def test_month_is_kept_in_the_index(tmp_path: pathlib.Path) -> None:
+    cache = files.AttachmentCache(tmp_path)
+    ref = files.file_ref(URL, "L.pdf", "news-1", "Letter", "2026-11")
+    cache.remember([ref])
+    assert cache.lookup(ref.key) == ref
+    assert cache.max_days == 30
+
+
+def test_options_are_kept_within_their_limits() -> None:
+    settings = importlib.import_module(f"{PKG}.settings")
+    limits = (7, 1, 30)
+    assert settings.bounded_option({}, "n", limits) == 7
+    assert settings.bounded_option({"n": 12.0}, "n", limits) == 12
+    assert settings.bounded_option({"n": 0}, "n", limits) == 1
+    assert settings.bounded_option({"n": 999}, "n", limits) == 30
+    assert settings.bounded_option({"n": "x"}, "n", limits) == 7

@@ -7,7 +7,6 @@ because pressing it reports an absence to the school.
 from __future__ import annotations
 
 from homeassistant.components.button import ButtonEntity
-from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -61,7 +60,7 @@ class VklassReportAbsenceButton(VklassChildEntity, ButtonEntity):
 class VklassUpdateButton(VklassChildEntity, ButtonEntity):
     """Refreshes all Vklass data now. One per child, so it can be used from any child's device."""
 
-    _attr_entity_category = EntityCategory.CONFIG
+    # Shown under Controls: it is used, not configured
     _attr_translation_key = "update"
 
     def __init__(

@@ -24,6 +24,9 @@ from homeassistant.config_entries import (
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -39,6 +42,8 @@ from .api import (
     VklassNoChildrenError,
 )
 from .const import (
+    ATTACHMENT_CACHE_MB_RANGE,
+    ATTACHMENT_DAYS_RANGE,
     AUTH_COOKIE,
     AUTH_PASSWORD,
     CALENDAR_CATEGORIES,
@@ -47,11 +52,16 @@ from .const import (
     DATA_PASSWORD,
     DATA_USERNAME,
     DOMAIN,
+    NEWS_DAYS_RANGE,
+    OPTION_ATTACHMENT_CACHE_MB,
+    OPTION_ATTACHMENT_DAYS,
     OPTION_CALENDAR_CATEGORIES,
     OPTION_HIDE_MULTIDAY_ALLDAY,
+    OPTION_NEWS_DAYS,
     OPTION_SCHOOL_IDS,
 )
 from .models import RawChild
+from .settings import bounded_option
 
 PASSWORD_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 
@@ -181,7 +191,28 @@ def settings_schema(
     schema[vol.Optional(OPTION_HIDE_MULTIDAY_ALLDAY, default=current_hide)] = (
         BooleanSelector()
     )
+    for key, limits, unit in NUMBER_OPTIONS:
+        _, low, high = limits
+        schema[vol.Optional(key, default=bounded_option(current, key, limits))] = (
+            NumberSelector(
+                NumberSelectorConfig(
+                    min=low,
+                    max=high,
+                    step=1,
+                    mode=NumberSelectorMode.BOX,
+                    unit_of_measurement=unit,
+                )
+            )
+        )
     return vol.Schema(schema)
+
+
+# Number options: key, (default, min, max), unit
+NUMBER_OPTIONS: tuple[tuple[str, tuple[int, int, int], str], ...] = (
+    (OPTION_NEWS_DAYS, NEWS_DAYS_RANGE, "d"),
+    (OPTION_ATTACHMENT_DAYS, ATTACHMENT_DAYS_RANGE, "d"),
+    (OPTION_ATTACHMENT_CACHE_MB, ATTACHMENT_CACHE_MB_RANGE, "MB"),
+)
 
 
 def settings_from_input(
@@ -201,6 +232,11 @@ def settings_from_input(
         OPTION_HIDE_MULTIDAY_ALLDAY: bool(
             user_input.get(OPTION_HIDE_MULTIDAY_ALLDAY, False)
         ),
+        # Kept within the limits, also if the form is bypassed
+        **{
+            key: bounded_option(user_input, key, limits)
+            for key, limits, _ in NUMBER_OPTIONS
+        },
     }
 
 

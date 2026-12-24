@@ -6,6 +6,7 @@ from __future__ import annotations
 import html
 import importlib
 import json
+import logging
 import pathlib
 import sys
 import types
@@ -265,6 +266,36 @@ async def test_news_page_data_with_js_escaped_json_is_read():
     assert news[0]["text"] == "Line one\nLine two"
 
 
+def _news_page(articles: list[dict]) -> str:
+    encoded = json.dumps({"newsArticles": articles})
+    js = encoded.replace("\\", "\\\\").replace('"', '\\"').replace("'", "\\'")
+    return (
+        "<script>enhanceServerHtml('x', 'common/views/shared/display-templates/news-feed-model/news-feed-model', '"
+        + js
+        + "', '', '', null)</script>"
+    )
+
+
+async def test_news_days_and_one_older_article():
+    today = date.today()
+    articles = [
+        {"id": 1, "title": "New", "publishDate": today.isoformat(), "text": "<p>A</p>"},
+        {
+            "id": 2,
+            "title": "Old",
+            "publishDate": (today - timedelta(days=20)).isoformat(),
+            "text": "<p>Whole old text</p>",
+        },
+    ]
+    pages = {api.NEWS_URL: _news_page(articles), api.HOME_URL: ""}
+    assert [n["id"] for n in await _client(pages).get_news()] == [1]
+    assert [n["id"] for n in await _client(pages).get_news(30)] == [1, 2]
+    old = await _client(pages).get_article(2)
+    assert old is not None
+    assert old["text"] == "Whole old text"
+    assert await _client(pages).get_article(3) is None
+
+
 async def test_news_page_line_breaks_escaped_for_javascript_become_real_line_breaks():
     """Vklass escapes the JSON's \\r\\n once more. The text must get line breaks, not backslashes."""
     today = date.today()
@@ -513,3 +544,17 @@ def test_news_picture_name_has_no_double_space():
         }
     )
     assert entry["files"][0]["name"] == "Thanks! (bild).gif"
+
+
+def test_repeating_debug_lines_are_written_once(caplog):
+    """Lines such as the care model keys would repeat every 15 minutes."""
+    api._LOGGED_ONCE.clear()
+    with caplog.at_level(logging.DEBUG, logger=api.__name__):
+        for _ in range(3):
+            api._debug_once("Care schedule model keys: %s", ["a", "b"])
+        api._debug_once("Care schedule model keys: %s", ["a", "c"])
+    lines = [r.getMessage() for r in caplog.records]
+    assert lines == [
+        "Care schedule model keys: ['a', 'b'] (shown once)",
+        "Care schedule model keys: ['a', 'c'] (shown once)",
+    ]
