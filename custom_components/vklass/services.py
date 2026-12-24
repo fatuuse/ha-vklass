@@ -177,7 +177,8 @@ async def _handle_get_article(
                 translation_domain=DOMAIN, translation_key="lookup_failed"
             ) from err
         if article is not None:
-            return {
+            # dict[str, Any]: the values are JSON, but their TypedDict types are narrower
+            response: dict[str, Any] = {
                 "id": article_id,
                 "title": article.get("title"),
                 "publish_date": article.get("publish_date"),
@@ -190,6 +191,7 @@ async def _handle_get_article(
                 "tags": article.get("tags"),
                 "files": _files(article.get("files")),
             }
+            return response
     raise HomeAssistantError(
         translation_domain=DOMAIN, translation_key="article_not_found"
     )
