@@ -47,7 +47,7 @@ async def test_setup_creates_entities_and_unloads(
     entities = er.async_entries_for_config_entry(registry, entry.entry_id)
     assert entities
     platforms = {e.domain for e in entities}
-    assert {"sensor", "binary_sensor", "calendar", "button", "number"} <= platforms
+    assert {"sensor", "binary_sensor", "calendar", "button", "event"} <= platforms
 
     # Every entity has a translated name, not a fallback
     for entity in entities:
@@ -297,7 +297,7 @@ async def test_saved_calendar_categories_get_absences(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     try:
-        assert entry.minor_version == 3
+        assert entry.minor_version == 4
         assert entry.options["calendar_categories"] == [
             "lecture",
             "assignment",
