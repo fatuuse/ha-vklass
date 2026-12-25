@@ -34,9 +34,7 @@ def migrate_light_refresh(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, 
     if entity_id is None:
         return options
     if OPTION_LIGHT_REFRESH not in options:
-        stored = async_get_restore_state(hass).last_states.get(entity_id)
-        extra = stored.extra_data.as_dict() if stored and stored.extra_data else {}
-        value = extra.get("native_value")
+        value = _last_native_value(hass, entity_id)
         if value is not None:
             options[OPTION_LIGHT_REFRESH] = bounded_option(
                 {OPTION_LIGHT_REFRESH: value}, OPTION_LIGHT_REFRESH, LIGHT_REFRESH_RANGE
@@ -44,3 +42,17 @@ def migrate_light_refresh(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, 
             _LOGGER.debug("Light refresh interval moved to the options")
     registry.async_remove(entity_id)
     return options
+
+
+def _last_native_value(hass: HomeAssistant, entity_id: str) -> object:
+    """The number entity's last value from the restore cache, or None.
+
+    Never fails: without the value the default interval is used, and the migration goes on.
+    """
+    try:
+        for stored in async_get_restore_state(hass).async_get_stored_states():
+            if stored.state.entity_id == entity_id and stored.extra_data is not None:
+                return stored.extra_data.as_dict().get("native_value")
+    except (AttributeError, KeyError, TypeError, ValueError) as err:
+        _LOGGER.debug("Light refresh interval: no stored value (%s)", err)
+    return None
