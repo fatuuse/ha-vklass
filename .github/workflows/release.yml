@@ -10,20 +10,23 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   release:
     name: Build and upload release zip
     runs-on: ubuntu-latest
+    permissions:
+      # Upload the zip to the release
+      contents: write
     env:
       # inputs.tag is set when called from tag.yml; the release event sets the tag otherwise.
       RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ env.RELEASE_TAG }}
 
       - name: Detect component from folder structure
@@ -84,11 +87,34 @@ jobs:
           ZIP_NAME: ${{ steps.component_info.outputs.zip_name }}
         run: |
           cd "$COMPONENT_DIR"
-          zip -r "$ZIP_NAME" . -x "__pycache__/*" "*/__pycache__/*"
+          # Caches never go into the release
+          zip -r "$ZIP_NAME" . -x "__pycache__/*" "*/__pycache__/*" \
+            ".ruff_cache/*" ".mypy_cache/*" ".pytest_cache/*" "*.pyc"
+          # hacs.json at the top of the zip too: Home Assistant's Marketplace (2026.11) reads it
+          # from the release asset, not from the repository
+          zip -j "$ZIP_NAME" "$GITHUB_WORKSPACE/hacs.json"
+          unzip -l "$ZIP_NAME" hacs.json
 
       - name: Upload zip to release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.RELEASE_TAG }}
-          generate_release_notes: true
           files: ${{ steps.component_info.outputs.comp_dir }}/${{ steps.component_info.outputs.zip_name }}
+
+      - name: Release notes from CHANGELOG
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # The section "## <version>" up to the next "## " heading
+          version="${RELEASE_TAG#v}"
+          awk -v heading="## ${version}" '
+            $0 == heading { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ] || ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "::warning::No section '## ${version}' in CHANGELOG.md, release notes left as they are"
+            exit 0
+          fi
+          gh release edit "$RELEASE_TAG" --notes-file release-notes.md
