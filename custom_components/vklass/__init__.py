@@ -21,6 +21,7 @@ from .const import (
 from .coordinator import VklassConfigEntry, VklassCoordinator
 from .file_view import async_register_file_view
 from .files import AttachmentCache, cache_directory
+from .migrations import migrate_light_refresh
 from .services import async_register_services
 
 _LOGGER = logging.getLogger(__name__)
@@ -30,7 +31,6 @@ PLATFORMS = [
     Platform.BINARY_SENSOR,
     Platform.CALENDAR,
     Platform.BUTTON,
-    Platform.NUMBER,
     Platform.EVENT,
 ]
 
@@ -55,6 +55,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: VklassConfigEntry) -> 
 
     1.2 and 1.3: absences and leave applications became calendar categories. Saved category
     choices get them, so they show for those who had chosen categories before they existed.
+    1.4: the light refresh interval moved from a number entity to the options.
     """
     _LOGGER.debug(
         "Vklass config entry is at version %s.%s", entry.version, entry.minor_version
@@ -69,6 +70,12 @@ async def async_migrate_entry(hass: HomeAssistant, entry: VklassConfigEntry) -> 
                 *(c for c in added if c not in categories),
             ]
         hass.config_entries.async_update_entry(entry, options=options, minor_version=3)
+    if entry.version == 1 and entry.minor_version < 4:
+        hass.config_entries.async_update_entry(
+            entry,
+            options=migrate_light_refresh(hass, entry),
+            minor_version=4,
+        )
     return True
 
 

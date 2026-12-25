@@ -479,7 +479,7 @@ def test_known_files_include_assignments_and_media_ids_are_added() -> None:
     assignment_file = {"name": "Glosor.pdf", "url": URL.replace("DED21CA3", "AAAAAAAA")}
     child = models.ChildData(
         id=1,
-        name="Alex",
+        name="Alex Test",
         calendar_events=[{"id": 7, "title": "Glosor", "files": [assignment_file]}],
     )
     data = models.VklassData(
@@ -605,6 +605,7 @@ def test_files_get_the_month_of_their_article_or_assignment() -> None:
             {
                 "id": 1,
                 "title": "Letter",
+                "children": ["Alex", "Sam"],
                 "publish_date": "2026-12-18",
                 "files": [{"name": "L.pdf", "url": URL}],
             }
@@ -612,13 +613,18 @@ def test_files_get_the_month_of_their_article_or_assignment() -> None:
         news_summary=models.NewsSummary(count=1, articles=[], latest_text=""),
         scoreboard={},
     )
-    months = {ref.source: ref.month for ref in files.known_files(data).values()}
-    assert months == {"news-1": "2026-12", "assignment-7": "2027-01"}
+    dates = {
+        ref.source: (ref.month, ref.day) for ref in files.known_files(data).values()
+    }
+    assert dates == {"news-1": ("2026-12", "18"), "assignment-7": ("2027-01", "04")}
+    # The assignment concerns one child (first name), the letter two
+    by_source = {ref.source: ref.child for ref in files.known_files(data).values()}
+    assert by_source == {"news-1": "", "assignment-7": "Alex"}
 
 
 def test_month_is_kept_in_the_index(tmp_path: pathlib.Path) -> None:
     cache = files.AttachmentCache(tmp_path)
-    ref = files.file_ref(URL, "L.pdf", "news-1", "Letter", "2026-11")
+    ref = files.file_ref(URL, "L.pdf", "news-1", "Letter", "2026-11", "05")
     cache.remember([ref])
     assert cache.lookup(ref.key) == ref
     assert cache.max_days == 30
@@ -632,3 +638,12 @@ def test_options_are_kept_within_their_limits() -> None:
     assert settings.bounded_option({"n": 0}, "n", limits) == 1
     assert settings.bounded_option({"n": 999}, "n", limits) == 30
     assert settings.bounded_option({"n": "x"}, "n", limits) == 7
+
+
+def test_media_browser_titles_by_day_and_child() -> None:
+    one = files.file_ref(URL, "Brev.pdf", "news-1", "Brev", "2026-12", "18", "Alex")
+    both = files.file_ref(URL, "Brev.pdf", "news-1", "Brev", "2026-12", "18")
+    undated = files.file_ref(URL, "Brev.pdf", "news-1", "Brev", "2026-12")
+    assert one.browse_title == "18_Alex_Brev.pdf"
+    assert both.browse_title == "18_Brev.pdf"
+    assert undated.browse_title == "Brev.pdf"

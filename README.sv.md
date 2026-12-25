@@ -2,6 +2,8 @@
 
 [English](README.md)
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/fatuuse/ha-vklass/badge)](https://scorecard.dev/viewer/?uri=github.com/fatuuse/ha-vklass)
+
 En inofficiell anpassad integration för [Vklass](https://www.vklass.se), den svenska skolplattformen.
 Den läser information från ditt vårdnadshavarkonto och skapar sensorer per barn i Home Assistant.
 
@@ -45,7 +47,7 @@ I båda fallen sparas hemligheten som vanlig text i Home Assistants konfiguratio
 
 I samma dialogruta kan du välja vilka kalenderkategorier som visas i kalendern **Schema**. Du kan också dölja heldagshändelser som sträcker sig över flera dagar, till exempel hela terminer eller planeringar.
 
-Där finns också tre tal: dagar med nyheter (standard 7, 1–30), dagar bilagor sparas (standard 30, 1–365) och storlek på bilagecachen (standard 100 MB, 10–2000 MB).
+Där finns också fyra tal: intervall för meddelanden och nyheter (standard 60, 15–240 minuter), dagar med nyheter (standard 7, 1–30), dagar bilagor sparas (standard 30, 1–365) och storlek på bilagecachen (standard 100 MB, 10–2000 MB).
 
 Barnen hittas på Vklass välkomstsida. Ett barn som nämns där men saknar kort får platshållarnamnet
 `Student <id>` tills kortet kan läsas.
@@ -57,7 +59,7 @@ Organisationerna i rullistan på Vklass inloggningssida finns listade i [ORGANIS
 - **Full uppdatering:** kl. 07:00 och 17:00, samt när Home Assistant startar. Betyg och kurser hämtas bara på fredagar kl. 07 (och efter en omstart).
 - **Närvaro och omsorgstider:** var 15:e minut på vardagar kl. 07:00–08:30 och kl. 15:30–17:00, så att du
   kan se om ett barn har kommit eller blivit hämtat. Hoppas över dagar då inget barn har omsorg.
-- **Meddelanden och nyheter:** varje timme på vardagar, även nattetid vid cookie-inloggning (pausar 22–06 vid lösenordsinloggning). En gång per dag på helger, kl. 12. Den fulla uppdateringen hämtar dem också. Håller också sessionen vid liv. Den inaktiverade entiteten "Intervall meddelanden och nyheter" ändrar intervallet (15–240 minuter).
+- **Meddelanden och nyheter:** varje timme på vardagar, även nattetid vid cookie-inloggning (pausar 22–06 vid lösenordsinloggning). En gång per dag på helger, kl. 12. Den fulla uppdateringen hämtar dem också. Håller också sessionen vid liv. Intervallet ställs in under **Konfigurera** (15–240 minuter).
 - **Omsorgstid** byter till den nya dagen vid midnatt, från schemat som hämtades dagen innan. Från kl. 07 är det välkomstsidans tid igen.
 - **Nästa lektion** räknas om 10 minuter efter att varje lektion har börjat och strax efter att den har slutat.
 - **Andra klockberoende värden**, som idag, lunchbytet kl. 15:00 och veckan som visas från lördag, räknas om
@@ -148,7 +150,7 @@ actions:
 
 ## Bilagor
 
-Bilagor till nyheter och kommande uppgifter finns i mediabläddraren under **Vklass**, en mapp per månad (`2026-12`), och kan ges till AI Task. De hämtas via integrationens Vklass-session första gången de öppnas, sparas i 30 dagar (högst 100 MB, båda går att ändra under **Konfigurera**) i Home Assistants cachemapp och hämtas igen vid behov. De läggs inte i mediamappen. En hämtning som visar sig vara en webbsida (en inloggnings- eller felsida) sparas aldrig.
+Bilagor till nyheter och kommande uppgifter finns i mediabläddraren under **Vklass**, en mapp per månad (`2026-12`) med filer namngivna efter dag, och barn när det gäller ett (`18_Alex_Julbrev.pdf`, annars `18_Julbrev.pdf`), och kan ges till AI Task. De hämtas via integrationens Vklass-session första gången de öppnas, sparas i 30 dagar (högst 100 MB, båda går att ändra under **Konfigurera**) i Home Assistants cachemapp och hämtas igen vid behov. De läggs inte i mediamappen. En hämtning som visar sig vara en webbsida (en inloggnings- eller felsida) sparas aldrig.
 
 Nyhetssensorns attribut och händelserna `new_article` och `new_assignment` har varje bilagas `media_content_id`. Nya uppgifters sidor läses för bilagor och bedömningstyp, högst 5 per uppdatering och varje sida en gång.
 

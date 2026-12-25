@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -16,6 +17,7 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_time_changed,
+    mock_restore_cache_with_extra_data,
 )
 
 from custom_components.vklass.api import VklassConnectionError
@@ -67,19 +69,28 @@ async def test_setup_creates_entities_and_unloads(
     assert entry.state is ConfigEntryState.NOT_LOADED
 
 
-async def test_interval_number_is_disabled_by_default(
-    hass: HomeAssistant, fake_client: FakeVklassClient, loaded_entry: MockConfigEntry
+async def test_interval_number_moves_to_the_options(
+    hass: HomeAssistant, fake_client: FakeVklassClient
 ) -> None:
-    entry = loaded_entry
-
+    """Before 0.5.2 the light refresh interval was a number entity, now an option."""
+    entry = _entry()
+    entry.add_to_hass(hass)
     registry = er.async_get(hass)
-    number = registry.async_get_entity_id(
-        "number", DOMAIN, f"{entry.entry_id}_keepalive_interval"
+    number = registry.async_get_or_create(
+        "number", DOMAIN, f"{entry.entry_id}_keepalive_interval", config_entry=entry
+    ).entity_id
+    mock_restore_cache_with_extra_data(
+        hass, ((State(number, "30"), {"native_value": 30.0}),)
     )
-    assert number is not None
-    assert (
-        registry.async_get(number).disabled_by is er.RegistryEntryDisabler.INTEGRATION
-    )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.minor_version == 4
+    assert entry.options["light_refresh_minutes"] == 30
+    assert registry.async_get(number) is None
+    assert entry.runtime_data._keepalive_interval == timedelta(minutes=30)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
 
 
 async def test_school_ids_are_kept_and_not_looked_up_again(

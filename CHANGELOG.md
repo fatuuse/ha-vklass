@@ -1,11 +1,19 @@
 # Changelog
 
+## 0.5.2
+
+- The media browser names each file by the day of its article or assignment, and the child's first name when it concerns one child only: `18_Alex_Julbrev.pdf`, otherwise `18_Julbrev.pdf`. Newest day first.
+- Upcoming assignments, current grades, active courses and merit value have `state_class: measurement`, like messages, notifications, news and upcoming absences already had: graphs, long-term statistics and Trend cards.
+- The messages and news interval is a setting under Configure (15–240 minutes) instead of the disabled number entity. A value set in the entity moves to the setting, and the entity is removed.
+- Supply chain: OpenSSF Scorecard checks the repository and its workflows (results under Security > Code scanning, badge in README). All workflows give the token only the permissions each job needs, keep no credentials in the checkout, and pin `actions/checkout` to a commit. Dependabot keeps the actions up to date.
+- The release notes on GitHub are the version's section of this changelog.
+
 ## 0.5.1
 
 **Attachments**
 - Downloads work: files.vklass.se answers HTTP 403 when the other Vklass cookies come along, so files are fetched with a Referer from Vklass and only the session cookie, through a session without its own cookie jar. `scripts/file_check.py` tests a download step by step without Home Assistant.
 - Downloads that are cut off (fewer bytes than announced, a PDF without its end marker) are never saved. A refused file never asks for re-authentication.
-- The media browser has one folder per month (`2026-12`), newest first, each file after its article's or assignment's title.
+- The media browser has one folder per month (`2026-12`), newest first.
 - A download in progress is no longer removed by the clean-up after a refresh.
 
 **Actions**
@@ -19,7 +27,6 @@
 - The **Update** button is under Controls instead of Configuration.
 - **Care time** switches to the new day at midnight, from the schedule already fetched, instead of showing yesterday's time until 07:00. Care tomorrow and the week also move at midnight.
 - **Next lesson** has the lesson's `code` (room or course code) as an attribute.
-- The integration's HTTP sessions are closed when the entry unloads, for example on a reload after changing the options, instead of only when Home Assistant stops.
 - Debug lines that repeated on every refresh (care schedule keys, welcome cards matched by name) are written once, and again only if they change.
 
 ## 0.5.0

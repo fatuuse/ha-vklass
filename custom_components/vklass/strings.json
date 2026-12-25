@@ -39,12 +39,14 @@
           "hide_multiday_all_day": "Hide all-day events that span several days",
           "news_days": "Days of news",
           "attachment_days": "Days attachments are kept",
-          "attachment_cache_mb": "Attachment cache size"
+          "attachment_cache_mb": "Attachment cache size",
+          "light_refresh_minutes": "Messages and news interval"
         },
         "data_description": {
           "news_days": "How many days back the news sensor shows articles (1–30).",
           "attachment_days": "Downloaded attachments are removed after this many days (1–365).",
-          "attachment_cache_mb": "The oldest attachments are removed when the cache grows past this (10–2000 MB)."
+          "attachment_cache_mb": "The oldest attachments are removed when the cache grows past this (10–2000 MB).",
+          "light_refresh_minutes": "Minutes between the light refreshes of messages, notifications and news on weekdays (15–240)."
         }
       }
     },
@@ -69,12 +71,14 @@
           "hide_multiday_all_day": "Hide all-day events that span several days",
           "news_days": "Days of news",
           "attachment_days": "Days attachments are kept",
-          "attachment_cache_mb": "Attachment cache size"
+          "attachment_cache_mb": "Attachment cache size",
+          "light_refresh_minutes": "Messages and news interval"
         },
         "data_description": {
           "news_days": "How many days back the news sensor shows articles (1–30).",
           "attachment_days": "Downloaded attachments are removed after this many days (1–365).",
-          "attachment_cache_mb": "The oldest attachments are removed when the cache grows past this (10–2000 MB)."
+          "attachment_cache_mb": "The oldest attachments are removed when the cache grows past this (10–2000 MB).",
+          "light_refresh_minutes": "Minutes between the light refreshes of messages, notifications and news on weekdays (15–240)."
         }
       }
     }
@@ -197,11 +201,6 @@
       },
       "update": {
         "name": "Update"
-      }
-    },
-    "number": {
-      "keepalive_interval": {
-        "name": "Messages and news interval"
       }
     },
     "event": {

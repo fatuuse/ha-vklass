@@ -13,6 +13,7 @@ keeps the name and link of every file seen in the news and assignments for the s
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import logging
 import os
@@ -48,7 +49,7 @@ PART_SUFFIX: Final = ".part"
 # A part file older than this is from an aborted download: no download takes this long
 PART_MAX_AGE: Final = 600.0
 # "2026-12" from a date or date-time such as "2026-12-18T08:00:00"
-_MONTH_RE: Final = re.compile(r"^(\d{4}-\d{2})-\d{2}")
+_MONTH_RE: Final = re.compile(r"^(\d{4}-\d{2})-(\d{2})")
 
 
 class CacheState(StrEnum):
@@ -90,6 +91,10 @@ class FileRef:
     source_title: str = ""
     # The news article's or assignment's month, "2026-12": the folder in the media browser
     month: str = ""
+    # Its day of the month, "18": the start of the file's title in the media browser
+    day: str = ""
+    # The child's first name when the file concerns one child only, else ""
+    child: str = ""
 
     @property
     def key(self) -> str:
@@ -100,11 +105,26 @@ class FileRef:
     def mime_type(self) -> str:
         return mime_type(self.ext)
 
+    @property
+    def browse_title(self) -> str:
+        """ "18_Alex_Julbrev.pdf" for one child, else "18_Julbrev.pdf"; the name if no day."""
+        if not self.day:
+            return self.name
+        if self.child:
+            return f"{self.day}_{self.child}_{self.name}"
+        return f"{self.day}_{self.name}"
+
 
 def month_of(value: object) -> str:
     """ "2026-12" from an ISO date or date-time, else ""."""
     match = _MONTH_RE.match(value) if isinstance(value, str) else None
     return match.group(1) if match else ""
+
+
+def day_of(value: object) -> str:
+    """ "18" from an ISO date or date-time, else ""."""
+    match = _MONTH_RE.match(value) if isinstance(value, str) else None
+    return match.group(2) if match else ""
 
 
 def file_ref(
@@ -113,6 +133,8 @@ def file_ref(
     source: str = "",
     source_title: object = "",
     month: str = "",
+    day: str = "",
+    child: str = "",
 ) -> FileRef | None:
     """A FileRef for a link to files.vklass.se, else None."""
     if not isinstance(url, str):
@@ -123,38 +145,65 @@ def file_ref(
     guid, ext = match.group(1).lower(), match.group(2).lower()
     shown = name.strip() if isinstance(name, str) and name.strip() else f"{guid}.{ext}"
     title = source_title if isinstance(source_title, str) else ""
-    return FileRef(guid, ext, shown, url, source, title, month)
+    return FileRef(guid, ext, shown, url, source, title, month, day, child)
 
 
 def known_files(data: VklassData | None) -> dict[str, FileRef]:
-    """The attachments of the current news and of the children's assignments, by key."""
+    """The attachments of the current news and of the children's assignments, by key.
+
+    A file that concerns one child only carries that child's first name (see FileRef.child).
+    """
     found: dict[str, FileRef] = {}
+    children_of: dict[str, set[str]] = {}
     if data is None:
         return found
+
+    def add(ref: FileRef | None, children: set[str]) -> None:
+        if ref is None:
+            return
+        found.setdefault(ref.key, ref)
+        children_of.setdefault(ref.key, set()).update(children)
+
     for article in data.news:
+        names = {first_name(n) for n in article.get("children") or []} - {""}
         for file in article.get("files") or []:
-            ref = file_ref(
-                file.get("url"),
-                file.get("name"),
-                f"news-{article.get('id')}",
-                article.get("title"),
-                month_of(article.get("publish_date")),
-            )
-            if ref is not None:
-                found.setdefault(ref.key, ref)
-    for child in data.children.values():
-        for item in child.calendar_events:
-            for file in item.get("files") or []:
-                ref = file_ref(
+            add(
+                file_ref(
                     file.get("url"),
                     file.get("name"),
-                    f"assignment-{item.get('id')}",
-                    item.get("title"),
-                    month_of(item.get("start")),
+                    f"news-{article.get('id')}",
+                    article.get("title"),
+                    month_of(article.get("publish_date")),
+                    day_of(article.get("publish_date")),
+                ),
+                names,
+            )
+    for child in data.children.values():
+        names = {first_name(child.name)} - {""}
+        for item in child.calendar_events:
+            for file in item.get("files") or []:
+                add(
+                    file_ref(
+                        file.get("url"),
+                        file.get("name"),
+                        f"assignment-{item.get('id')}",
+                        item.get("title"),
+                        month_of(item.get("start")),
+                        day_of(item.get("start")),
+                    ),
+                    names,
                 )
-                if ref is not None:
-                    found.setdefault(ref.key, ref)
-    return found
+    return {
+        key: dataclasses.replace(ref, child=next(iter(children_of[key])))
+        if len(children_of[key]) == 1
+        else ref
+        for key, ref in found.items()
+    }
+
+
+def first_name(name: object) -> str:
+    """The first word of a child's name, "" if none."""
+    return name.split()[0] if isinstance(name, str) and name.split() else ""
 
 
 def add_media_ids(files: Iterable[NewsFile], entry_id: str) -> None:
@@ -189,6 +238,8 @@ class _IndexEntry(TypedDict, total=False):
     source: str
     source_title: str
     month: str
+    day: str
+    child: str
 
 
 class AttachmentCache:
@@ -237,6 +288,8 @@ class AttachmentCache:
                 "source": ref.source,
                 "source_title": ref.source_title,
                 "month": ref.month,
+                "day": ref.day,
+                "child": ref.child,
             }
         self._write_index(index)
 
@@ -254,6 +307,8 @@ class AttachmentCache:
             str(entry.get("source") or ""),
             entry.get("source_title"),
             month,
+            str(entry.get("day") or ""),
+            str(entry.get("child") or ""),
         )
         return ref if ref is not None and ref.key == key else None
 

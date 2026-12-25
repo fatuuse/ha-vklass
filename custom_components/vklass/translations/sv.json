@@ -39,12 +39,14 @@
           "hide_multiday_all_day": "Dölj heldagshändelser som pågår flera dygn",
           "news_days": "Dagar med nyheter",
           "attachment_days": "Dagar bilagor sparas",
-          "attachment_cache_mb": "Storlek på bilagecachen"
+          "attachment_cache_mb": "Storlek på bilagecachen",
+          "light_refresh_minutes": "Intervall meddelanden och nyheter"
         },
         "data_description": {
           "news_days": "Hur många dagar bakåt nyhetssensorn visar artiklar (1–30).",
           "attachment_days": "Hämtade bilagor tas bort efter så här många dagar (1–365).",
-          "attachment_cache_mb": "De äldsta bilagorna tas bort när cachen blir större än så här (10–2000 MB)."
+          "attachment_cache_mb": "De äldsta bilagorna tas bort när cachen blir större än så här (10–2000 MB).",
+          "light_refresh_minutes": "Minuter mellan de lätta uppdateringarna av meddelanden, notiser och nyheter på vardagar (15–240)."
         }
       }
     },
@@ -69,12 +71,14 @@
           "hide_multiday_all_day": "Dölj heldagshändelser som pågår flera dygn",
           "news_days": "Dagar med nyheter",
           "attachment_days": "Dagar bilagor sparas",
-          "attachment_cache_mb": "Storlek på bilagecachen"
+          "attachment_cache_mb": "Storlek på bilagecachen",
+          "light_refresh_minutes": "Intervall meddelanden och nyheter"
         },
         "data_description": {
           "news_days": "Hur många dagar bakåt nyhetssensorn visar artiklar (1–30).",
           "attachment_days": "Hämtade bilagor tas bort efter så här många dagar (1–365).",
-          "attachment_cache_mb": "De äldsta bilagorna tas bort när cachen blir större än så här (10–2000 MB)."
+          "attachment_cache_mb": "De äldsta bilagorna tas bort när cachen blir större än så här (10–2000 MB).",
+          "light_refresh_minutes": "Minuter mellan de lätta uppdateringarna av meddelanden, notiser och nyheter på vardagar (15–240)."
         }
       }
     }
@@ -197,11 +201,6 @@
       },
       "update": {
         "name": "Uppdatera"
-      }
-    },
-    "number": {
-      "keepalive_interval": {
-        "name": "Intervall meddelanden och nyheter"
       }
     },
     "event": {

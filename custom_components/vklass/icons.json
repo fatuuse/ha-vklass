@@ -61,11 +61,6 @@
         "default": "mdi:account-off"
       }
     },
-    "number": {
-      "keepalive_interval": {
-        "default": "mdi:email-sync-outline"
-      }
-    },
     "calendar": {
       "schedule": {
         "default": "mdi:calendar-account"
