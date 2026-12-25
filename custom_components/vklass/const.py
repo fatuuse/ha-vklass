@@ -143,6 +143,11 @@ COOKIE_DOMAIN: Final = ".vklass.se"
 # Light refresh: unread messages, notifications and news every hour.
 # It also keeps the session alive (a session has been seen to last over 8 hours idle).
 KEEPALIVE_INTERVAL: Final = timedelta(hours=1)
+# Minutes between light refreshes (messages, notifications, news), an option since 0.5.2
+OPTION_LIGHT_REFRESH: Final = "light_refresh_minutes"
+LIGHT_REFRESH_RANGE: Final = (int(KEEPALIVE_INTERVAL.total_seconds() // 60), 15, 240)
+# The number entity that held it before
+LEGACY_LIGHT_REFRESH_KEY: Final = "keepalive_interval"
 # After a full refresh failed with a connection error, try again this often until one works
 FAILED_REFRESH_RETRY: Final = timedelta(hours=1)
 # Password logins skip the light refresh between these hours (local time). Cookie logins never skip.

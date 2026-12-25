@@ -38,6 +38,7 @@ CHILD_SENSORS: tuple[VklassChildSensorDescription, ...] = (
     VklassChildSensorDescription(
         key="assignments",
         translation_key="assignments",
+        state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda c: len(c.assignments),
         attrs_fn=lambda c: {
             "assignments": [
@@ -95,6 +96,7 @@ GRADE_SENSORS: tuple[VklassChildSensorDescription, ...] = (
     VklassChildSensorDescription(
         key="merit_value",
         translation_key="merit_value",
+        state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda c: c.merit_value,
         attrs_fn=lambda c: {
             "term": c.merit_term,
@@ -104,6 +106,7 @@ GRADE_SENSORS: tuple[VklassChildSensorDescription, ...] = (
     VklassChildSensorDescription(
         key="current_grades",
         translation_key="current_grades",
+        state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda c: (
             None if c.grade_term is None else len(c.grades_current or {})
         ),
@@ -120,6 +123,7 @@ COURSE_SENSORS: tuple[VklassChildSensorDescription, ...] = (
     VklassChildSensorDescription(
         key="courses_active",
         translation_key="courses_active",
+        state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda c: c.courses_active,
         attrs_fn=lambda c: {"courses": c.courses or []},
     ),

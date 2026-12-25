@@ -2,6 +2,8 @@
 
 [Svenska](README.sv.md)
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/fatuuse/ha-vklass/badge)](https://scorecard.dev/viewer/?uri=github.com/fatuuse/ha-vklass)
+
 An unofficial custom integration for [Vklass](https://www.vklass.se), the Swedish school platform.
 It reads information from your parent account and creates sensors per child in Home Assistant.
 
@@ -45,7 +47,7 @@ Either way, the secret is stored in plain text in Home Assistant's configuration
 
 In the same dialog you can choose which calendar categories appear in the **Schedule** calendar. You can also hide all-day events that span several days, such as whole terms or plans.
 
-Three numbers can be set there too: days of news (default 7, 1–30), days attachments are kept (default 30, 1–365) and the attachment cache size (default 100 MB, 10–2000 MB).
+Four numbers can be set there too: the messages and news interval (default 60, 15–240 minutes), days of news (default 7, 1–30), days attachments are kept (default 30, 1–365) and the attachment cache size (default 100 MB, 10–2000 MB).
 
 Children are found on the Vklass welcome page. A child that is referenced there but has no card
 gets the placeholder name `Student <id>` until its card can be read.
@@ -57,7 +59,7 @@ The organisations in the drop-down list on the Vklass login page are listed in [
 - **Full refresh:** at 07:00 and 17:00, and when Home Assistant starts. Grades and courses are fetched only on Fridays at 07:00 (and after a restart).
 - **Attendance and care times:** every 15 minutes on weekdays from 07:00 to 08:30 and from 15:30 to 17:00, so you
   can see whether a child has arrived or been picked up. Skipped on days when no child has care.
-- **Messages and news:** every hour on weekdays, also overnight with a cookie login (paused 22–06 with a password login). Once a day on weekends, at 12:00. The full refreshes also fetch them. It also keeps the session alive. The disabled entity "Messages and news interval" changes the interval (15–240 minutes).
+- **Messages and news:** every hour on weekdays, also overnight with a cookie login (paused 22–06 with a password login). Once a day on weekends, at 12:00. The full refreshes also fetch them. It also keeps the session alive. The interval is set under **Configure** (15–240 minutes).
 - **Care time** switches to the new day at midnight, from the schedule fetched the day before. From 07:00 it is the welcome page's time again.
 - **Next lesson** is recalculated 10 minutes after each lesson starts, and just after it ends.
 - **Other clock-dependent values** such as today, the lunch switch at 15:00 and the week shown from Saturday are
@@ -148,7 +150,7 @@ actions:
 
 ## Attachments
 
-Attachments of the news and of upcoming assignments are in the media browser under **Vklass**, one folder per month (`2026-12`), and can be given to AI Task. They are downloaded through the integration's Vklass session the first time they are opened, kept for 30 days (at most 100 MB, both settable under **Configure**) in Home Assistant's cache folder, and downloaded again when needed. They are not put in the media folder. A download that turns out to be a web page (a sign-in or error page) is never saved.
+Attachments of the news and of upcoming assignments are in the media browser under **Vklass**, one folder per month (`2026-12`) with files named by day, and child when it concerns one (`18_Alex_Julbrev.pdf`, otherwise `18_Julbrev.pdf`), and can be given to AI Task. They are downloaded through the integration's Vklass session the first time they are opened, kept for 30 days (at most 100 MB, both settable under **Configure**) in Home Assistant's cache folder, and downloaded again when needed. They are not put in the media folder. A download that turns out to be a web page (a sign-in or error page) is never saved.
 
 The news sensor's attributes and the `new_article` and `new_assignment` events carry each attachment's `media_content_id`. The pages of new assignments are read for their attachments and assessment type, at most 5 per refresh and each one once.
 

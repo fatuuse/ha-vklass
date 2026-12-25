@@ -52,11 +52,13 @@ from .const import (
     DATA_PASSWORD,
     DATA_USERNAME,
     DOMAIN,
+    LIGHT_REFRESH_RANGE,
     NEWS_DAYS_RANGE,
     OPTION_ATTACHMENT_CACHE_MB,
     OPTION_ATTACHMENT_DAYS,
     OPTION_CALENDAR_CATEGORIES,
     OPTION_HIDE_MULTIDAY_ALLDAY,
+    OPTION_LIGHT_REFRESH,
     OPTION_NEWS_DAYS,
     OPTION_SCHOOL_IDS,
 )
@@ -212,6 +214,7 @@ NUMBER_OPTIONS: tuple[tuple[str, tuple[int, int, int], str], ...] = (
     (OPTION_NEWS_DAYS, NEWS_DAYS_RANGE, "d"),
     (OPTION_ATTACHMENT_DAYS, ATTACHMENT_DAYS_RANGE, "d"),
     (OPTION_ATTACHMENT_CACHE_MB, ATTACHMENT_CACHE_MB_RANGE, "MB"),
+    (OPTION_LIGHT_REFRESH, LIGHT_REFRESH_RANGE, "min"),
 )
 
 
@@ -243,7 +246,7 @@ def settings_from_input(
 class VklassConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg, unused-ignore]
     VERSION = 1
     # 2: the calendar categories got "absence". 3: and "leave".
-    MINOR_VERSION = 3
+    MINOR_VERSION = 4
 
     def __init__(self) -> None:
         self._data: dict[str, Any] = {}

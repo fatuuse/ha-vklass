@@ -292,7 +292,7 @@ def _bare_coordinator():
     )
     coordinator._issue_id = "session_expired_test"
     coordinator._expired_logged = False
-    coordinator._keepalive_interval = coordinator_module.KEEPALIVE_INTERVAL
+    coordinator._keepalive_interval = timedelta(hours=1)
     coordinator.news_days = coordinator_module.NEWS_DAYS_RANGE[0]
     coordinator._keepalive_unsub = None
     coordinator.data = None
@@ -453,17 +453,6 @@ async def test_light_refresh_with_expired_cookie_starts_reauth():
     await coordinator.async_keepalive()
     assert coordinator.reauth_started == 1
     assert pushed == []
-
-
-def test_keepalive_interval_change_restarts_the_timer():
-    coordinator = _bare_coordinator()
-    started: list[int] = []
-    coordinator._start_keepalive = lambda: started.append(1)
-    coordinator.async_set_keepalive_interval(coordinator_module.KEEPALIVE_INTERVAL)
-    assert started == []
-    coordinator.async_set_keepalive_interval(timedelta(minutes=30))
-    assert started == [1]
-    assert coordinator._keepalive_interval == timedelta(minutes=30)
 
 
 def test_care_issue_appears_after_two_days_and_goes_away():

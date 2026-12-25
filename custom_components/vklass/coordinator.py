@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -52,15 +52,16 @@ from .const import (
     DOMAIN,
     FAILED_REFRESH_RETRY,
     FULL_REFRESH_HOURS,
-    KEEPALIVE_INTERVAL,
     KEEPALIVE_QUIET_END_HOUR,
     KEEPALIVE_QUIET_START_HOUR,
+    LIGHT_REFRESH_RANGE,
     NEWS_DAYS_RANGE,
     ONLINE_LOOKUP_TTL,
     OPTION_ATTACHMENT_CACHE_MB,
     OPTION_ATTACHMENT_DAYS,
     OPTION_CALENDAR_CATEGORIES,
     OPTION_HIDE_MULTIDAY_ALLDAY,
+    OPTION_LIGHT_REFRESH,
     OPTION_NEWS_DAYS,
     OPTION_SCHOOL_IDS,
     PRESENCE_INTERVAL,
@@ -76,7 +77,9 @@ from .files import (
     VklassAttachments,
     add_media_ids,
     cache_directory,
+    day_of,
     file_ref,
+    first_name,
     month_of,
 )
 from .models import (
@@ -266,7 +269,11 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         self._care_failing_since: datetime | None = (
             datetime.fromisoformat(failing_since) if failing_since else None
         )
-        self._keepalive_interval = KEEPALIVE_INTERVAL
+        self._keepalive_interval = timedelta(
+            minutes=bounded_option(
+                entry.options, OPTION_LIGHT_REFRESH, LIGHT_REFRESH_RANGE
+            )
+        )
         self._keepalive_unsub: CALLBACK_TYPE | None = None
         # The day of the last weekend light refresh (it runs once a day on weekends)
         self._weekend_refresh_day: date | None = None
@@ -482,17 +489,6 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
             return True
         self._weekend_refresh_day = now.date()
         return False
-
-    @callback
-    def async_set_keepalive_interval(self, interval: timedelta) -> None:
-        """Use another light refresh interval from now on. Used by the number entity."""
-        if interval == self._keepalive_interval:
-            return
-        self._keepalive_interval = interval
-        _LOGGER.debug(
-            "Light refresh interval set to %d min", interval.total_seconds() // 60
-        )
-        self._start_keepalive()
 
     @callback
     def _start_keepalive(self) -> None:
@@ -929,6 +925,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
                     f"news-{article_id}",
                     fetched.get("title"),
                     fetched.get("publish_date"),
+                    fetched.get("children"),
                 )
             )
         self._online_articles = _fresh(self._online_articles)
@@ -1193,14 +1190,26 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
 
 
 def refs_for(
-    files: list[NewsFile], source: str, title: object, date: object
+    files: list[NewsFile],
+    source: str,
+    title: object,
+    date: object,
+    children: Sequence[object] | None = None,
 ) -> list[FileRef]:
     """FileRefs for a looked-up item's attachments on files.vklass.se."""
-    month = month_of(date) or datetime.now().strftime("%Y-%m")
+    month, day = month_of(date), day_of(date)
+    if not month:
+        month, day = datetime.now().strftime("%Y-%m"), ""
+    names = {first_name(n) for n in children or []} - {""}
+    child = next(iter(names)) if len(names) == 1 else ""
     return [
         ref
         for file in files
-        if (ref := file_ref(file.get("url"), file.get("name"), source, title, month))
+        if (
+            ref := file_ref(
+                file.get("url"), file.get("name"), source, title, month, day, child
+            )
+        )
         is not None
     ]
 

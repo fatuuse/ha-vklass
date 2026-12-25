@@ -133,7 +133,7 @@ class VklassMediaSource(MediaSource):
     async def _browse_month(
         self, entry: VklassConfigEntry, month: str
     ) -> BrowseMediaSource:
-        """The month's files, by news article or assignment and then by name."""
+        """The month's files, newest day first (titles: FileRef.browse_title)."""
         refs = [
             ref
             for ref in await entry.runtime_data.attachments.async_entries()
@@ -148,20 +148,14 @@ class VklassMediaSource(MediaSource):
                     identifier=f"{entry.entry_id}/{ref.key}",
                     media_class=_media_class(ref),
                     media_content_type=ref.mime_type,
-                    title=_title(ref),
+                    title=ref.browse_title,
                     can_play=True,
                     can_expand=False,
                 )
                 for ref in sorted(
-                    refs,
-                    key=lambda r: (r.source_title.casefold(), r.name.casefold()),
+                    sorted(refs, key=lambda r: r.name.casefold()),
+                    key=lambda r: r.day,
+                    reverse=True,
                 )
             ],
         )
-
-
-def _title(ref: FileRef) -> str:
-    """The file's name, after its article's or assignment's title unless the name has it."""
-    if not ref.source_title or ref.source_title in ref.name:
-        return ref.name
-    return f"{ref.source_title}: {ref.name}"

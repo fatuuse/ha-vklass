@@ -54,8 +54,8 @@ async def test_attachment_resolves_to_a_local_file_downloaded_once(
     assert folder.title == date.today().strftime("%Y-%m")
     files = await media_source.async_browse_media(hass, folder.media_content_id)
     assert [child.media_content_id for child in files.children] == [media_id]
-    # The name already has the title, so it is not repeated
-    assert files.children[0].title == "Test letter.pdf"
+    # The day of the article, then the file's name
+    assert files.children[0].title == f"{date.today():%d}_Test letter.pdf"
 
     # The news sensor's attributes carry the media source id too
     state = next(
