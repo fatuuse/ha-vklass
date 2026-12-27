@@ -29,7 +29,9 @@ from homeassistant.helpers.event import (
     async_track_time_interval,
 )
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
+from . import clock
 from .api import (
     VklassAuthError,
     VklassConnectionError,
@@ -120,7 +122,7 @@ _LOGGER = logging.getLogger(__name__)
 
 def calendar_window(now: datetime) -> tuple[datetime, datetime]:
     """From Monday this week to CALENDAR_DAYS after today, with the local time zone."""
-    midnight = now.astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+    midnight = clock.aware(now.replace(hour=0, minute=0, second=0, microsecond=0))
     return (
         midnight - timedelta(days=midnight.weekday()),
         midnight + timedelta(days=CALENDAR_DAYS),
@@ -130,10 +132,10 @@ def calendar_window(now: datetime) -> tuple[datetime, datetime]:
 def _overlaps(event: CalendarItem, start: datetime, end: datetime) -> bool:
     """Whether an event (local times without zone) overlaps the range [start, end)."""
     try:
-        begins = datetime.fromisoformat(event["start"]).astimezone()
+        begins = clock.aware(datetime.fromisoformat(event["start"]))
         raw_end = event.get("end")
         ends = (
-            datetime.fromisoformat(raw_end).astimezone()
+            clock.aware(datetime.fromisoformat(raw_end))
             if raw_end
             else begins + timedelta(hours=1)
         )
@@ -197,6 +199,9 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
             # No interval polling. Full refreshes run at fixed times, see async_start.
             update_interval=None,
         )
+        # Vklass' times are wall-clock times: compare them in Home Assistant's time zone,
+        # not the operating system's
+        clock.set_time_zone(dt_util.get_default_time_zone())
         # A private session per config entry, so each account's cookies stay isolated from
         # one another and from any other integration using the shared HA session.
         session = async_create_clientsession(hass)
@@ -473,7 +478,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         """Password logins sign in again on demand, so the light refresh rests at night. Cookie logins never pause."""
         if DATA_COOKIE in self.config_entry.data:
             return False
-        hour = datetime.now().hour
+        hour = clock.now().hour
         if KEEPALIVE_QUIET_START_HOUR > KEEPALIVE_QUIET_END_HOUR:
             return hour >= KEEPALIVE_QUIET_START_HOUR or hour < KEEPALIVE_QUIET_END_HOUR
         return KEEPALIVE_QUIET_START_HOUR <= hour < KEEPALIVE_QUIET_END_HOUR
@@ -510,7 +515,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         """Light refresh: unread counters and news. Also keeps the session alive."""
         if self._keepalive_paused() or self.data is None:
             return
-        if self._skip_on_weekend(datetime.now()):
+        if self._skip_on_weekend(clock.now()):
             return
         try:
             scoreboard = await self.client.get_scoreboard()
@@ -525,7 +530,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
             return
         self._session_ok()
         before = self._snapshot()
-        self.data.updated_at = datetime.now().astimezone()
+        self.data.updated_at = dt_util.now()
         self.data.failing_since = None
         self.data.scoreboard = scoreboard
         self.data.news = news
@@ -542,7 +547,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
 
     async def async_report_absence_today(self, student_id: int) -> AbsenceReportResult:
         """Report an absence for today for one child."""
-        return await self.client.report_absence_today(student_id, datetime.now())
+        return await self.client.report_absence_today(student_id, clock.now())
 
     async def async_get_calendar_events(
         self, student_id: int, start: datetime, end: datetime
@@ -604,7 +609,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
 
     async def async_presence_refresh(self, _now: datetime | None = None) -> None:
         """During school start, refresh attendance and care times, and nothing else."""
-        now = datetime.now()
+        now = clock.now()
         if not is_presence_window(now) or self.data is None:
             return
         if care_today(self.data.children, now.date()) is False:
@@ -628,7 +633,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         """Recompute clock-dependent values from stored data. No network calls."""
         if self.data is None:
             return
-        _recompute(self.data.children, datetime.now(), self.config_entry.options)
+        _recompute(self.data.children, clock.now(), self.config_entry.options)
         self.async_update_listeners()
         self._schedule_next_boundary(self.data.children)
 
@@ -641,11 +646,12 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
     def _schedule_next_boundary(self, children: dict[str, ChildData]) -> None:
         """Wake up right after the next lesson starts or ends, so the next lesson sensor changes on time."""
         self.cancel_boundary()
-        now = datetime.now()
+        now = clock.now()
         when = next_lesson_boundary(children, now)
         if when is None:
             return
-        delay = (when - now).total_seconds() + 1
+        # Real time: a night with a daylight saving change is an hour shorter or longer
+        delay = clock.elapsed(now, when).total_seconds() + 1
         self._boundary_unsub = async_call_later(self.hass, delay, self._on_boundary)
 
     @callback
@@ -653,7 +659,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         self._boundary_unsub = None
         if self.data is None:
             return
-        _recompute(self.data.children, datetime.now(), self.config_entry.options)
+        _recompute(self.data.children, clock.now(), self.config_entry.options)
         self.async_update_listeners()
         self._schedule_next_boundary(self.data.children)
 
@@ -662,7 +668,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         """Note that no new data could be fetched. True the first time in a row."""
         if self.data is None or self.data.failing_since is not None:
             return False
-        self.data.failing_since = datetime.now().astimezone()
+        self.data.failing_since = dt_util.now()
         return True
 
     @callback
@@ -763,7 +769,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         self._remember_children(raw_children)
         children = {key: ChildData.from_api(raw) for key, raw in raw_children.items()}
         for child in children.values():
-            child.caretime_date = datetime.now().date()
+            child.caretime_date = clock.today()
         overrides: dict[str, int] = self.config_entry.options.get(OPTION_SCHOOL_IDS, {})
 
         # School ids: discovered automatically, kept if found, and overridable in the options flow.
@@ -807,7 +813,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
             care = {}
         except VklassConnectionError as err:
             self._log_source_failure("care", "care schedule", err)
-            self._care_failed(datetime.now())
+            self._care_failed(clock.now())
             care = {}
             care_error = str(err)
         if self._care_available:
@@ -832,7 +838,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
             self._log_source_failure("leave", "leave applications", err)
             leave = None
 
-        now = datetime.now()
+        now = clock.now()
         # From Monday this week to CALENDAR_DAYS after today, in one request per child. Kept, so
         # the calendar view (week views start on Monday) is answered without a request.
         window = calendar_window(now)
@@ -886,7 +892,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
             )
         news = self._with_media_ids(await self.client.get_news(self.news_days))
         return VklassData(
-            updated_at=datetime.now().astimezone(),
+            updated_at=dt_util.now(),
             children=children,
             news=news,
             # Built once per refresh, so the news sensor's properties only return data
@@ -1077,7 +1083,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
                 self._care_available = True
                 self._care_ok()
                 await self._async_ensure_shown_week(care)
-        now = datetime.now()
+        now = clock.now()
         for key, child in self.data.children.items():
             new = fresh.get(key)
             if new is not None:
@@ -1091,7 +1097,7 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
 
     async def _async_ensure_shown_week(self, care: dict[int, CareChild]) -> None:
         """The overview page covers about four weeks. If the week shown is not in it, load that week too."""
-        monday = shown_week_monday(datetime.now().date())
+        monday = shown_week_monday(clock.today())
         if any(monday.isoformat() in entry["schedule"] for entry in care.values()):
             return
         try:
@@ -1199,7 +1205,7 @@ def refs_for(
     """FileRefs for a looked-up item's attachments on files.vklass.se."""
     month, day = month_of(date), day_of(date)
     if not month:
-        month, day = datetime.now().strftime("%Y-%m"), ""
+        month, day = clock.now().strftime("%Y-%m"), ""
     names = {first_name(n) for n in children or []} - {""}
     child = next(iter(names)) if len(names) == 1 else ""
     return [

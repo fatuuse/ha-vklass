@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Any
 
 import pytest
@@ -19,12 +18,12 @@ from custom_components.vklass.const import (
     DOMAIN,
 )
 
-from .conftest import SCHOOL, STUDENT_A, FakeVklassClient
+from .conftest import SCHOOL, STUDENT_A, FakeVklassClient, today
 
 SERVICE_DATA: dict[str, Any] = {
     "student_id": STUDENT_A,
     "school_id": SCHOOL,
-    "date": date.today().isoformat(),
+    "date": today().isoformat(),
     "start": "08:00",
     "end": "15:00",
 }

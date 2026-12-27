@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.3
+
+- Times follow Home Assistant's time zone, not the operating system's. Vklass gives wall-clock times without a zone; they were read in the system's zone, which in a container is often UTC, so calendar times could be off by one or two hours. Timers over a daylight saving change count real time. Tests cover Home Assistant in Europe/Stockholm on a UTC system, winter and summer time, and events that pass midnight.
+- Requires Home Assistant 2025.2 or later, the first version on Python 3.13, which the integration is built and tested for.
+- The upgrade to 0.5.2 could fail with "Error migrating entry" (the old interval was read from an internal of Home Assistant's restore cache). It now uses the public method, and a missing value only means the default interval.
+
 ## 0.5.2
 
 - The media browser names each file by the day of its article or assignment, and the child's first name when it concerns one child only: `18_Alex_Julbrev.pdf`, otherwise `18_Julbrev.pdf`. Newest day first.
@@ -7,6 +13,7 @@
 - The messages and news interval is a setting under Configure (15–240 minutes) instead of the disabled number entity. A value set in the entity moves to the setting, and the entity is removed.
 - Supply chain: OpenSSF Scorecard checks the repository and its workflows (results under Security > Code scanning, badge in README). All workflows give the token only the permissions each job needs, keep no credentials in the checkout, and pin `actions/checkout` to a commit. Dependabot keeps the actions up to date.
 - The release notes on GitHub are the version's section of this changelog.
+- The release zip also carries `hacs.json` at its top level, which Home Assistant's Marketplace reads from the release asset.
 
 ## 0.5.1
 

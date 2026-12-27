@@ -21,6 +21,7 @@ pytest_plugins = "pytest_homeassistant_custom_component"
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.vklass.api import VklassNotAvailableError
@@ -40,6 +41,20 @@ SCHOOL = 9001
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
     """Let Home Assistant load integrations from custom_components."""
+
+
+@pytest.fixture(autouse=True)
+async def stockholm_time_zone(hass: HomeAssistant) -> None:
+    """Home Assistant in Europe/Stockholm, as for a Swedish user (the test default is US/Pacific).
+
+    The runner's system clock is UTC: tests use today() below, never date.today().
+    """
+    await hass.config.async_set_time_zone("Europe/Stockholm")
+
+
+def today() -> date:
+    """Today in Home Assistant's time zone."""
+    return dt_util.now().date()
 
 
 def make_child(student_id: int, name: str) -> dict[str, Any]:
@@ -64,6 +79,8 @@ class FakeVklassClient:
         self.care_forbidden = False
         # Tests may add news articles between refreshes
         self.news: list[dict[str, Any]] = []
+        # Calendar items per student id, as get_calendar returns them
+        self.calendar: dict[int, list[dict[str, Any]]] = {}
         # Articles only on Vklass' news page, older than the news days
         self.old_news: list[dict[str, Any]] = []
         # Tests may add or remove children between refreshes
@@ -94,7 +111,7 @@ class FakeVklassClient:
         self.calls.append("care")
         if self.care_forbidden:
             raise VklassNotAvailableError("/CareSchedule/Overview/ returned HTTP 403")
-        today = date.today().isoformat()
+        day_iso = today().isoformat()
         day = {
             "start": "07:30",
             "end": "16:00",
@@ -103,7 +120,7 @@ class FakeVklassClient:
             "message": None,
         }
         return {
-            STUDENT_A: {"holidays": [], "schedule": {today: day}},
+            STUDENT_A: {"holidays": [], "schedule": {day_iso: day}},
             STUDENT_B: {"holidays": [], "schedule": {}},
         }
 
@@ -119,7 +136,7 @@ class FakeVklassClient:
 
     async def get_calendar(self, student_id: int, *args: Any) -> list[dict[str, Any]]:
         self.calls.append("calendar")
-        return []
+        return [dict(e) for e in self.calendar.get(student_id, [])]
 
     async def get_grades(self, student_id: int, school_id: int) -> dict[str, Any]:
         self.calls.append("grades")
