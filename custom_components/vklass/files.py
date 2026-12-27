@@ -27,6 +27,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, TypedDict
 
+from . import clock
 from .api import FILE_URL_RE, VklassConnectionError, short_file_key
 from .const import (
     ATTACHMENT_CACHE_MAX_BYTES,
@@ -300,7 +301,7 @@ class AttachmentCache:
         # Entries written before 0.5.1 have no month: the month the link was last seen
         month = entry.get("month")
         if not isinstance(month, str) or not month:
-            month = time.strftime("%Y-%m", time.localtime(float(entry.get("seen", 0))))
+            month = clock.from_timestamp(float(entry.get("seen", 0))).strftime("%Y-%m")
         ref = file_ref(
             entry.get("url"),
             entry.get("name"),

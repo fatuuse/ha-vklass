@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
+from . import clock
 from .const import ASSIGNMENT_EVENT_TEXT_MAX, CALENDAR_DAYS
 from .files import file_ref, media_content_id
 from .models import Assignment, ChildData, VklassData
@@ -75,9 +76,7 @@ class Snapshot:
     # Last day of the calendar window when the snapshot was taken. Assignments after it
     # were not visible yet, so they are not new when the window moves on.
     horizon: date = field(
-        default_factory=lambda: (
-            datetime.now().astimezone().date() + timedelta(days=CALENDAR_DAYS)
-        )
+        default_factory=lambda: clock.today() + timedelta(days=CALENDAR_DAYS)
     )
 
 
@@ -92,7 +91,7 @@ def _assignment_key(assignment: Assignment) -> str:
 
 
 def _child_snapshot(child: ChildData) -> _ChildSnapshot:
-    now = datetime.now()
+    now = clock.now()
     # Only lessons still to come: the calendar also holds the past days of this week
     cancelled = {
         (str(e.get("start")), str(e.get("title") or "")): {

@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import date
-
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from .conftest import STUDENT_A, FakeVklassClient
+from .conftest import STUDENT_A, FakeVklassClient, today
 
 
 def _event_entity(hass: HomeAssistant, entry: MockConfigEntry, unique_id: str) -> str:
@@ -33,7 +31,7 @@ async def test_events_fire_on_changes_not_at_start(
         {
             "id": 42,
             "title": "Test letter",
-            "publish_date": date.today().isoformat(),
+            "publish_date": today().isoformat(),
             "author": None,
             "intro": "",
             "text": "",

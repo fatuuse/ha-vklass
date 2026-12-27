@@ -18,7 +18,7 @@ from urllib.parse import urljoin
 import aiohttp
 import yarl
 
-from . import pages
+from . import clock, pages
 from .const import (
     ABSENCE_URL,
     ACCOUNT_SETTINGS_URL,
@@ -539,7 +539,7 @@ class VklassClient:
     async def get_news(self, days: int = NEWS_DAYS) -> list[NewsItem]:
         """Return news articles published within the last days days."""
         articles = await self._news_articles()
-        cutoff = (datetime.now() - timedelta(days=days)).date()
+        cutoff = clock.today() - timedelta(days=days)
         news = await self._in_executor(_recent_news, articles, cutoff)
         _LOGGER.debug("News: %d articles in the last %d days", len(news), days)
         return news
@@ -584,13 +584,11 @@ class VklassClient:
     ) -> list[CalendarItem]:
         """Return events for one student in a time window.
 
-        Defaults to midnight today plus CALENDAR_DAYS. Times are sent with the local UTC offset.
+        Defaults to midnight today plus CALENDAR_DAYS. Times are sent with the UTC offset of Home Assistant's time zone.
         """
         if start is None:
-            start = (
-                datetime.now()
-                .astimezone()
-                .replace(hour=0, minute=0, second=0, microsecond=0)
+            start = clock.aware(
+                clock.now().replace(hour=0, minute=0, second=0, microsecond=0)
             )
         if end is None:
             end = start + timedelta(days=CALENDAR_DAYS)
@@ -973,7 +971,7 @@ class VklassClient:
             retry=retry,
             params={
                 "X-Requested-With": "XMLHttpRequest",
-                "_": str(int(datetime.now().timestamp() * 1000)),
+                "_": str(int(time.time() * 1000)),
             },
         )
         try:

@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from . import VklassConfigEntry
+from . import VklassConfigEntry, clock
 from .const import (
     ABSENCE_CATEGORY,
     CALENDAR_CATEGORIES,
@@ -40,8 +40,9 @@ def _to_calendar_event(event: CalendarItem) -> CalendarEvent:
         if end_value <= start_value:
             end_value = start_value + timedelta(days=1)
     else:
-        start_value = start.astimezone()
-        end_value = end.astimezone()
+        # Vklass' times are wall-clock times in Home Assistant's zone, not the system's
+        start_value = clock.aware(start)
+        end_value = clock.aware(end)
 
     return CalendarEvent(
         summary=event.get("title") or event.get("code") or "",

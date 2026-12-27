@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
-
 from homeassistant.components import media_source
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -11,7 +9,7 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
-from .conftest import FakeVklassClient
+from .conftest import FakeVklassClient, today
 
 GUID = "ded21ca3-709f-42f7-9373-6c5dc15ad576"
 
@@ -20,7 +18,7 @@ def _article() -> dict:
     return {
         "id": 42,
         "title": "Test letter",
-        "publish_date": date.today().isoformat(),
+        "publish_date": today().isoformat(),
         "author": None,
         "intro": "",
         "text": "",
@@ -51,11 +49,11 @@ async def test_attachment_resolves_to_a_local_file_downloaded_once(
     # One folder per month, the files named after their article
     browse = await media_source.async_browse_media(hass, "media-source://vklass")
     (folder,) = browse.children
-    assert folder.title == date.today().strftime("%Y-%m")
+    assert folder.title == today().strftime("%Y-%m")
     files = await media_source.async_browse_media(hass, folder.media_content_id)
     assert [child.media_content_id for child in files.children] == [media_id]
     # The day of the article, then the file's name
-    assert files.children[0].title == f"{date.today():%d}_Test letter.pdf"
+    assert files.children[0].title == f"{today():%d}_Test letter.pdf"
 
     # The news sensor's attributes carry the media source id too
     state = next(
