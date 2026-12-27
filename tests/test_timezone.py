@@ -65,7 +65,8 @@ def test_now_is_stockholm_time_not_system_time():
     expected = datetime.now(STOCKHOLM).replace(tzinfo=None)
     assert abs(clock.now() - expected) < timedelta(seconds=5)
     # Stockholm is one or two hours ahead of the UTC system
-    ahead = clock.now() - datetime.now()  # noqa: DTZ005 - the system clock on purpose
+    system_now = datetime.now(UTC).astimezone().replace(tzinfo=None)
+    ahead = clock.now() - system_now
     assert timedelta(minutes=55) < ahead < timedelta(hours=2, minutes=5)
 
 
