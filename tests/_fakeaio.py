@@ -6,6 +6,7 @@ Not a test module itself (no test_ functions), so pytest collects nothing extra 
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable
 from types import MappingProxyType, SimpleNamespace, TracebackType
 from typing import Any, Self
@@ -41,6 +42,9 @@ class FakeResp:
 
     async def text(self) -> str:
         return self._text
+
+    async def json(self, content_type: str | None = "application/json") -> Any:
+        return json.loads(self._text)
 
     async def __aenter__(self) -> Self:
         return self
@@ -100,6 +104,9 @@ class FakeSession:
 
     def get(self, url: str, **kw: Any) -> FakeResp:
         return self.request("GET", url, **kw)
+
+    def post(self, url: str, **kw: Any) -> FakeResp:
+        return self.request("POST", url, **kw)
 
     def respond(self, method: str, url: str, **kw: Any) -> FakeResp:
         if self._respond is not None:

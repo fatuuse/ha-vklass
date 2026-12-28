@@ -3,9 +3,9 @@
     "step": {
       "user": {
         "title": "Vklass",
-        "description": "Choose how to log in to Vklass.",
+        "description": "Choose your municipality or school organiser, as on the Vklass login page. Only its login methods are offered next. Leave it empty if it is not in the list.",
         "data": {
-          "auth_method": "Auth. method"
+          "organisation_id": "Organisation"
         }
       },
       "password": {
@@ -48,17 +48,43 @@
           "attachment_cache_mb": "The oldest attachments are removed when the cache grows past this (10–2000 MB).",
           "light_refresh_minutes": "Minutes between the light refreshes of messages, notifications and news on weekdays (15–240)."
         }
+      },
+      "method": {
+        "title": "Vklass",
+        "description": "Choose how to log in to Vklass.",
+        "data": {
+          "auth_method": "Auth. method"
+        }
+      },
+      "eid": {
+        "title": "Log in with {method}",
+        "description": "Enter your personal identity number (YYYYMMDD-NNNN). It is sent to Vklass to start the login and is never stored. Then confirm in the {method} app.",
+        "data": {
+          "ssn": "Personal identity number"
+        }
+      },
+      "eid_failed": {
+        "title": "{method} login",
+        "description": "The login was not completed. Submit to try again."
       }
     },
     "error": {
       "invalid_auth": "Wrong username or password.",
       "invalid_cookie": "The session cookie is not valid or has expired.",
       "no_children": "No children were found on this account.",
-      "cannot_connect": "Could not connect to Vklass."
+      "cannot_connect": "Could not connect to Vklass.",
+      "invalid_ssn": "Not a valid personal identity number.",
+      "eid_failed": "The e-ID login failed or was cancelled.",
+      "eid_timeout": "The e-ID login was not confirmed in time."
     },
     "abort": {
       "already_configured": "This Vklass account is already configured.",
-      "reauth_successful": "Re-authentication successful."
+      "reauth_successful": "Re-authentication successful.",
+      "no_children": "No children were found on this account."
+    },
+    "progress": {
+      "bankid": "Open the BankID app and scan the QR code on [this page]({qr_url}), or [open BankID on this device]({autostart_url}). The login continues here when you have confirmed.",
+      "freja": "Confirm the login in the Freja eID app. The login continues here when you have confirmed."
     }
   },
   "options": {
@@ -86,6 +112,8 @@
   "selector": {
     "auth_method": {
       "options": {
+        "bankid": "BankID",
+        "freja": "Freja eID",
         "password": "Username and password",
         "cookie": "Session cookie"
       }

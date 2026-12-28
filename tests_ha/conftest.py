@@ -32,6 +32,7 @@ from custom_components.vklass.const import (
     DATA_USERNAME,
     DOMAIN,
 )
+from custom_components.vklass.eid import LoginMethod, Organisation
 
 STUDENT_A = 900001
 STUDENT_B = 900002
@@ -41,6 +42,27 @@ SCHOOL = 9001
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
     """Let Home Assistant load integrations from custom_components."""
+
+
+@pytest.fixture(autouse=True)
+def vklass_login_page() -> Generator[None]:
+    """The organisation list and login methods from auth.vklass.se, without the network."""
+    with (
+        patch(
+            "custom_components.vklass.config_flow.eid.fetch_organisations",
+            return_value=[Organisation(211, "Testkommun")],
+        ),
+        patch(
+            "custom_components.vklass.config_flow.eid.fetch_login_methods",
+            return_value={
+                LoginMethod.PASSWORD,
+                LoginMethod.BANKID,
+                LoginMethod.FREJA,
+                LoginMethod.SAML,
+            },
+        ),
+    ):
+        yield
 
 
 @pytest.fixture(autouse=True)

@@ -22,7 +22,6 @@ from . import clock, pages
 from .const import (
     ABSENCE_URL,
     ACCOUNT_SETTINGS_URL,
-    AUTH_COOKIE,
     BASE_URL,
     CALENDAR_DAYS,
     CALENDAR_URL,
@@ -30,6 +29,7 @@ from .const import (
     CATEGORY_BY_CLASS,
     CATEGORY_BY_EVENT_TYPE,
     CONF_AUTH_METHOD,
+    COOKIE_AUTH_METHODS,
     COOKIE_DOMAIN,
     COOKIE_NAME,
     DATA_COOKIE,
@@ -1349,7 +1349,8 @@ def client_for_data(
     file_session: aiohttp.ClientSession | None = None,
 ) -> VklassClient:
     """Build a client from config entry data, using either a cookie or username and password."""
-    if data.get(CONF_AUTH_METHOD) == AUTH_COOKIE:
+    # BankID and Freja eID end with the same session cookie as a pasted one
+    if data.get(CONF_AUTH_METHOD) in COOKIE_AUTH_METHODS:
         return VklassClient(
             session,
             cookie=data[DATA_COOKIE],

@@ -135,6 +135,15 @@ CONF_AUTH_METHOD: Final = "auth_method"
 
 AUTH_PASSWORD: Final = "password"
 AUTH_COOKIE: Final = "cookie"
+# e-ID logins: they end with the same session cookie as AUTH_COOKIE, renewed with the e-ID
+AUTH_BANKID: Final = "bankid"
+AUTH_FREJA: Final = "freja"
+COOKIE_AUTH_METHODS: Final = (AUTH_COOKIE, AUTH_BANKID, AUTH_FREJA)
+# The organisation chosen in the config flow (for the e-ID login page)
+DATA_ORGANISATION_ID: Final = "organisation_id"
+# How long an e-ID login may wait for the user, and how often its status is asked
+EID_TIMEOUT: Final = timedelta(minutes=3)
+EID_POLL_INTERVAL: Final = {AUTH_BANKID: 2.0, AUTH_FREJA: 4.0}
 
 # The Vklass session cookie. It is set on the parent domain so every Vklass host receives it.
 COOKIE_NAME: Final = "se.vklass.authentication"

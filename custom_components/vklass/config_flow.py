@@ -1,7 +1,10 @@
 """Config flow and options flow for Vklass.
 
-Two ways to log in: username and password, or the Vklass session cookie. The cookie
-works with BankID and other login methods, because the user logs in in a browser.
+First the organisation (municipality or school organiser) from the Vklass login page, which
+shows the login methods it offers. Then one of four ways to log in: username and password,
+BankID, Freja eID, or the Vklass session cookie copied from a browser (works with every login
+method, also the municipality's own). BankID and Freja eID end with the same session cookie:
+they are renewed with the e-ID when the session expires.
 
 The same settings form is shown during setup and under Configure: school ids (found
 automatically, choose when several are found), calendar categories and hiding
@@ -10,12 +13,16 @@ multi-day all-day events.
 
 from __future__ import annotations
 
+import asyncio
+import logging
+import time
 from typing import Any
 
 import aiohttp
 import homeassistant.helpers.config_validation as cv
 import voluptuous as vol
 from homeassistant.config_entries import (
+    SOURCE_REAUTH,
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
@@ -35,6 +42,7 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
+from . import eid
 from .api import (
     VklassAuthError,
     VklassClient,
@@ -44,14 +52,19 @@ from .api import (
 from .const import (
     ATTACHMENT_CACHE_MB_RANGE,
     ATTACHMENT_DAYS_RANGE,
+    AUTH_BANKID,
     AUTH_COOKIE,
+    AUTH_FREJA,
     AUTH_PASSWORD,
     CALENDAR_CATEGORIES,
     CONF_AUTH_METHOD,
     DATA_COOKIE,
+    DATA_ORGANISATION_ID,
     DATA_PASSWORD,
     DATA_USERNAME,
     DOMAIN,
+    EID_POLL_INTERVAL,
+    EID_TIMEOUT,
     LIGHT_REFRESH_RANGE,
     NEWS_DAYS_RANGE,
     OPTION_ATTACHMENT_CACHE_MB,
@@ -62,22 +75,53 @@ from .const import (
     OPTION_NEWS_DAYS,
     OPTION_SCHOOL_IDS,
 )
+from .eid_view import qr_page_path, register_qr, set_qr, unregister_qr
 from .models import RawChild
 from .settings import bounded_option
 
+_LOGGER = logging.getLogger(__name__)
+
 PASSWORD_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 
-METHOD_SCHEMA = vol.Schema(
-    {
-        vol.Required(CONF_AUTH_METHOD, default=AUTH_PASSWORD): SelectSelector(
-            SelectSelectorConfig(
-                options=[AUTH_PASSWORD, AUTH_COOKIE],
-                mode=SelectSelectorMode.LIST,
-                translation_key="auth_method",
-            )
-        ),
+ALL_METHODS: tuple[str, ...] = (AUTH_PASSWORD, AUTH_BANKID, AUTH_FREJA, AUTH_COOKIE)
+EID_METHODS: dict[str, eid.EidMethod] = {
+    AUTH_BANKID: eid.EidMethod.BANKID,
+    AUTH_FREJA: eid.EidMethod.FREJA,
+}
+# The organisation step's choice when the organisation is not in the list
+OTHER_ORGANISATION = "other"
+DATA_SSN = "ssn"
+SSN_SCHEMA = vol.Schema({vol.Required(DATA_SSN): str})
+
+
+def method_schema(methods: tuple[str, ...]) -> vol.Schema:
+    """The login methods to choose from; the first is preselected."""
+    return vol.Schema(
+        {
+            vol.Required(CONF_AUTH_METHOD, default=methods[0]): SelectSelector(
+                SelectSelectorConfig(
+                    options=list(methods),
+                    mode=SelectSelectorMode.LIST,
+                    translation_key="auth_method",
+                )
+            ),
+        }
+    )
+
+
+def methods_for(offered: set[eid.LoginMethod] | None) -> tuple[str, ...]:
+    """The integration's login methods for what an organisation offers. The cookie always works."""
+    if offered is None:
+        return ALL_METHODS
+    usable = {
+        eid.LoginMethod.PASSWORD: AUTH_PASSWORD,
+        eid.LoginMethod.BANKID: AUTH_BANKID,
+        eid.LoginMethod.FREJA: AUTH_FREJA,
     }
-)
+    chosen = {usable[m] for m in offered if m in usable} | {AUTH_COOKIE}
+    return tuple(m for m in ALL_METHODS if m in chosen)
+
+
 PASSWORD_SCHEMA = vol.Schema(
     {
         vol.Required(DATA_USERNAME): str,
@@ -251,15 +295,83 @@ class VklassConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg, unu
     def __init__(self) -> None:
         self._data: dict[str, Any] = {}
         self._children: dict[str, RawChild] = {}
+        self._organisations: list[eid.Organisation] = []
+        self._organisation_id: int | None = None
+        self._methods: tuple[str, ...] = ALL_METHODS
+        # The e-ID login in progress
+        self._eid_method: str | None = None
+        self._eid_session: aiohttp.ClientSession | None = None
+        self._eid_login: eid.EidLogin | None = None
+        self._eid_task: asyncio.Task[str] | None = None
+        self._eid_error: str | None = None
+        self._eid_message: str = ""
+        self._eid_cookie: str | None = None
+        self._qr_token: str | None = None
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        """The organisation, from the Vklass login page. If it cannot be read, all methods."""
         if user_input is not None:
-            if user_input[CONF_AUTH_METHOD] == AUTH_COOKIE:
+            choice = user_input.get(DATA_ORGANISATION_ID)
+            if choice and choice != OTHER_ORGANISATION:
+                self._organisation_id = int(choice)
+                try:
+                    async with aiohttp.ClientSession() as session:
+                        offered = await eid.fetch_login_methods(
+                            session, self._organisation_id
+                        )
+                except (aiohttp.ClientError, TimeoutError, eid.EidError) as err:
+                    _LOGGER.debug("Organisation login methods not read: %s", err)
+                    offered = None
+                self._methods = methods_for(offered)
+            return await self.async_step_method()
+
+        if not self._organisations:
+            try:
+                async with aiohttp.ClientSession() as session:
+                    self._organisations = await eid.fetch_organisations(session)
+            except (aiohttp.ClientError, TimeoutError, eid.EidError) as err:
+                _LOGGER.debug("Organisation list not read: %s", err)
+        if not self._organisations:
+            return await self.async_step_method()
+
+        options = [{"value": str(o.id), "label": o.name} for o in self._organisations]
+        return self.async_show_form(
+            step_id="user",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(DATA_ORGANISATION_ID): SelectSelector(
+                        SelectSelectorConfig(
+                            options=[
+                                *options,
+                                {
+                                    "value": OTHER_ORGANISATION,
+                                    "label": "–",
+                                },
+                            ],
+                            mode=SelectSelectorMode.DROPDOWN,
+                        )
+                    )
+                }
+            ),
+        )
+
+    async def async_step_method(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """The login methods the organisation offers, and the cookie."""
+        if user_input is not None:
+            method = user_input[CONF_AUTH_METHOD]
+            if method == AUTH_COOKIE:
                 return await self.async_step_cookie()
+            if method in EID_METHODS:
+                self._eid_method = method
+                return await self.async_step_eid()
             return await self.async_step_password()
-        return self.async_show_form(step_id="user", data_schema=METHOD_SCHEMA)
+        return self.async_show_form(
+            step_id="method", data_schema=method_schema(self._methods)
+        )
 
     async def async_step_password(
         self, user_input: dict[str, Any] | None = None
@@ -327,6 +439,162 @@ class VklassConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg, unu
             step_id="cookie", data_schema=COOKIE_SCHEMA, errors=errors
         )
 
+    async def async_step_eid(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """The personal identity number. It is only sent to Vklass, never stored."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            ssn = eid.normalize_ssn(user_input[DATA_SSN])
+            if ssn is None:
+                errors[DATA_SSN] = "invalid_ssn"
+            else:
+                try:
+                    await self._async_start_eid(ssn)
+                except (aiohttp.ClientError, TimeoutError, eid.EidError) as err:
+                    _LOGGER.debug("e-ID login did not start: %s", err)
+                    await self._async_end_eid()
+                    errors["base"] = "eid_failed"
+                else:
+                    return await self.async_step_eid_wait()
+        return self.async_show_form(
+            step_id="eid",
+            data_schema=SSN_SCHEMA,
+            errors=errors,
+            description_placeholders={"method": self._eid_label()},
+        )
+
+    def _eid_label(self) -> str:
+        return "Freja eID" if self._eid_method == AUTH_FREJA else "BankID"
+
+    async def _async_start_eid(self, ssn: str) -> None:
+        await self._async_end_eid()
+        assert self._eid_method is not None
+        self._eid_session = aiohttp.ClientSession()
+        self._eid_login = eid.EidLogin(
+            self._eid_session, EID_METHODS[self._eid_method], self._organisation_id
+        )
+        await self._eid_login.start(ssn)
+        if self._eid_method == AUTH_BANKID:
+            self._qr_token = register_qr(self.hass)
+
+    async def _async_wait_for_eid(self) -> str:
+        """Ask for the status until done; for BankID also fetch the QR code every second."""
+        login = self._eid_login
+        assert login is not None and self._eid_method is not None
+        interval = EID_POLL_INTERVAL[self._eid_method]
+        deadline = time.monotonic() + EID_TIMEOUT.total_seconds()
+        next_status = 0.0
+        while time.monotonic() < deadline:
+            if self._qr_token is not None:
+                try:
+                    set_qr(self.hass, self._qr_token, await login.qr_code())
+                except (aiohttp.ClientError, TimeoutError, eid.EidError) as err:
+                    _LOGGER.debug("BankID QR code not read: %s", err)
+            if time.monotonic() >= next_status:
+                status = await login.poll()
+                self._eid_message = status.message or ""
+                if status.done:
+                    cookie = login.session_cookie()
+                    if cookie is None:
+                        raise eid.EidError("No session cookie after the e-ID login")
+                    return cookie
+                next_status = time.monotonic() + interval
+            await asyncio.sleep(1)
+        raise TimeoutError
+
+    async def _async_end_eid(self) -> None:
+        if self._eid_task is not None and not self._eid_task.done():
+            self._eid_task.cancel()
+        self._eid_task = None
+        unregister_qr(self.hass, self._qr_token)
+        self._qr_token = None
+        if self._eid_session is not None:
+            await self._eid_session.close()
+        self._eid_session = None
+        self._eid_login = None
+
+    async def async_step_eid_wait(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Wait for the user to confirm in the app."""
+        if self._eid_task is None:
+            self._eid_task = self.hass.async_create_task(self._async_wait_for_eid())
+        if not self._eid_task.done():
+            pending = self._eid_login.pending if self._eid_login else None
+            return self.async_show_progress(
+                step_id="eid_wait",
+                progress_action=self._eid_method or AUTH_BANKID,
+                progress_task=self._eid_task,
+                description_placeholders={
+                    "qr_url": qr_page_path(self._qr_token) if self._qr_token else "",
+                    "autostart_url": (pending.autostart_url if pending else None) or "",
+                },
+            )
+        try:
+            self._eid_cookie = self._eid_task.result()
+            next_step = "eid_finish"
+        except TimeoutError:
+            self._eid_error = "eid_timeout"
+            next_step = "eid_failed"
+        except (aiohttp.ClientError, eid.EidError) as err:
+            _LOGGER.debug("e-ID login failed: %s", err)
+            self._eid_error = "eid_failed"
+            next_step = "eid_failed"
+        finally:
+            self._eid_task = None
+            await self._async_end_eid()
+        return self.async_show_progress_done(next_step_id=next_step)
+
+    async def async_step_eid_failed(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """The e-ID login failed or timed out: try again."""
+        if user_input is not None:
+            return await self.async_step_eid()
+        return self.async_show_form(
+            step_id="eid_failed",
+            data_schema=vol.Schema({}),
+            errors={"base": self._eid_error or "eid_failed"},
+            description_placeholders={"method": self._eid_label()},
+        )
+
+    async def async_step_eid_finish(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Logged in: the children, then the settings (or the renewed cookie on re-auth)."""
+        cookie = self._eid_cookie
+        assert cookie is not None and self._eid_method is not None
+        try:
+            children = await _children_for_cookie(cookie)
+        except VklassNoChildrenError:
+            return self.async_abort(reason="no_children")
+        except (VklassAuthError, VklassConnectionError):
+            self._eid_error = "cannot_connect"
+            return await self.async_step_eid_failed()
+        if self.source == SOURCE_REAUTH:
+            return self.async_update_reload_and_abort(
+                self._get_reauth_entry(), data_updates={DATA_COOKIE: cookie}
+            )
+        ids = sorted(str(c["id"]) for c in children.values() if c["id"] is not None)
+        if not ids:
+            return self.async_abort(reason="no_children")
+        await self.async_set_unique_id("cookie-" + "-".join(ids))
+        self._abort_if_unique_id_configured()
+        self._data = {CONF_AUTH_METHOD: self._eid_method, DATA_COOKIE: cookie}
+        if self._organisation_id is not None:
+            self._data[DATA_ORGANISATION_ID] = self._organisation_id
+        self._children = children
+        return await self.async_step_settings()
+
+    def async_remove(self) -> None:
+        """The flow was closed: stop a waiting e-ID login."""
+        if self._eid_task is not None and not self._eid_task.done():
+            self._eid_task.cancel()
+        unregister_qr(self.hass, self._qr_token)
+        if self._eid_session is not None:
+            self.hass.async_create_task(self._eid_session.close())
+
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -349,7 +617,13 @@ class VklassConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg, unu
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         entry = self._get_reauth_entry()
-        is_cookie = entry.data.get(CONF_AUTH_METHOD) == AUTH_COOKIE
+        method = entry.data.get(CONF_AUTH_METHOD)
+        if method in EID_METHODS:
+            # Renewed with the same e-ID
+            self._eid_method = method
+            self._organisation_id = entry.data.get(DATA_ORGANISATION_ID)
+            return await self.async_step_eid()
+        is_cookie = method == AUTH_COOKIE
 
         if user_input is not None:
             try:
