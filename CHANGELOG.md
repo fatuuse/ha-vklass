@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- **Organisation list in the setup:** choose your municipality or school organiser, as on the Vklass login page. Only the login methods it offers are shown next (an organisation with only its own login gets the session cookie). If the list cannot be read, all methods are shown.
+- **Log in with BankID or Freja eID**, besides username and password and the session cookie. Freja eID sends a notice to the app. BankID shows the QR code in the dialog, a new frame each second. The personal identity number is only sent to Vklass and never stored. The login ends with the same session cookie as a pasted one; when it expires, Home Assistant asks you to log in again with the same e-ID.
+- The e-ID login works as the Vklass login page: the first status call after 4 s, up to 10 retries, every cookie kept and sent back unquoted.
+- The README is in Swedish by default (`README.md`), English in `README.en.md`.
+
 ## 1.0.0
 
 - A child without grades or courses no longer stops the integration with a cookie login. The grades page answers HTTP 403 for such a child, also with a valid cookie, and that was taken for an expired session, so a new cookie was asked for again and again. The same goes for the calendar (per child), school id discovery, reporting an absence and changing care time: HTTP 403 there means "not available", like on the care schedule (#19). If one child's calendar fails in another way, the refresh goes on and that child keeps its last calendar. Only the pages every account has (welcome page, account settings, news, unread counters) still take HTTP 403 as an expired session.

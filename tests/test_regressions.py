@@ -61,7 +61,11 @@ async def test_password_login_starts_from_an_empty_cookie_jar():
 def test_every_user_visible_label_exists_in_both_languages():
     for path in ["translations/en.json", "translations/sv.json"]:
         data = json.loads((INTEGRATION / path).read_text())
-        assert data["config"]["step"]["user"]["data"]["auth_method"]
+        assert data["config"]["step"]["method"]["data"]["auth_method"]
+        assert data["config"]["step"]["user"]["data"]["organisation_id"]
+        assert data["config"]["step"]["eid"]["data"]["ssn"]
+        assert data["config"]["progress"]["bankid"]
+        assert data["config"]["progress"]["freja"]
         for section in (
             data["config"]["step"]["settings"]["data"],
             data["options"]["step"]["init"]["data"],

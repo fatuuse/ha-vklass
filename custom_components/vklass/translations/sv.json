@@ -3,9 +3,9 @@
     "step": {
       "user": {
         "title": "Vklass",
-        "description": "Välj hur du vill logga in på Vklass.",
+        "description": "Välj din kommun eller huvudman, som på Vklass inloggningssida. Bara dess inloggningssätt visas sedan. Lämna tomt om den inte finns i listan.",
         "data": {
-          "auth_method": "Autentiseringsmetod"
+          "organisation_id": "Organisation"
         }
       },
       "password": {
@@ -25,7 +25,7 @@
       },
       "reauth_confirm": {
         "title": "Vklass-inloggningen har gått ut",
-        "description": "Ange det aktuella lösenordet eller sessionscookien för {username}.",
+        "description": "Ange aktuellt lösenord eller sessionscookie för {username}.",
         "data": {
           "password": "Lösenord",
           "cookie": "Cookie-värde"
@@ -48,17 +48,43 @@
           "attachment_cache_mb": "De äldsta bilagorna tas bort när cachen blir större än så här (10–2000 MB).",
           "light_refresh_minutes": "Minuter mellan de lätta uppdateringarna av meddelanden, notiser och nyheter på vardagar (15–240)."
         }
+      },
+      "method": {
+        "title": "Vklass",
+        "description": "Välj hur du vill logga in på Vklass.",
+        "data": {
+          "auth_method": "Autentiseringsmetod"
+        }
+      },
+      "eid": {
+        "title": "Logga in med {method}",
+        "description": "Ange ditt personnummer (ÅÅÅÅMMDD-NNNN). Det skickas till Vklass för att starta inloggningen och sparas aldrig. Godkänn sedan i {method}-appen.",
+        "data": {
+          "ssn": "Personnummer"
+        }
+      },
+      "eid_failed": {
+        "title": "Inloggning med {method}",
+        "description": "Inloggningen blev inte klar. Skicka för att försöka igen."
       }
     },
     "error": {
       "invalid_auth": "Fel användarnamn eller lösenord.",
       "invalid_cookie": "Sessionscookien är inte giltig eller har gått ut.",
       "no_children": "Inga elever hittades på kontot.",
-      "cannot_connect": "Kunde inte ansluta till Vklass."
+      "cannot_connect": "Kunde inte ansluta till Vklass.",
+      "invalid_ssn": "Inte ett giltigt personnummer.",
+      "eid_failed": "Inloggningen med e-legitimation misslyckades eller avbröts.",
+      "eid_timeout": "Inloggningen godkändes inte i tid."
     },
     "abort": {
       "already_configured": "Det här Vklass-kontot är redan konfigurerat.",
-      "reauth_successful": "Inloggningen är förnyad."
+      "reauth_successful": "Inloggningen är förnyad.",
+      "no_children": "Inga barn hittades på kontot."
+    },
+    "progress": {
+      "bankid": "Skanna QR-koden med BankID-appen. Inloggningen fortsätter här när du har godkänt.\n\n![BankID QR-kod]({qr_url})",
+      "freja": "Godkänn inloggningen i Freja eID-appen. Inloggningen fortsätter här när du har godkänt."
     }
   },
   "options": {
@@ -86,6 +112,8 @@
   "selector": {
     "auth_method": {
       "options": {
+        "bankid": "BankID",
+        "freja": "Freja eID",
         "password": "Användarnamn och lösenord",
         "cookie": "Sessionscookie"
       }

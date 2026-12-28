@@ -1,108 +1,111 @@
-# Vklass for Home Assistant
+# Vklass för Home Assistant
 
-[Svenska](README.sv.md)
+[English](README.en.md)
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/fatuuse/ha-vklass/badge)](https://scorecard.dev/viewer/?uri=github.com/fatuuse/ha-vklass)
 
-An unofficial custom integration for [Vklass](https://www.vklass.se), the Swedish school platform.
-It reads information from your parent account and creates sensors per child in Home Assistant.
+En inofficiell anpassad integration för [Vklass](https://www.vklass.se), den svenska skolplattformen.
+Den läser information från ditt vårdnadshavarkonto och skapar sensorer per barn i Home Assistant.
 
-## What it provides
+## Vad den ger
 
-Per child: care times and a weekly care list, attendance, next lesson, lunch, grades, course judgements,
-upcoming absences, upcoming assignments (two weeks ahead), idrott days and a calendar (with reported absences and leave applications). For the account: news, unread messages and notifications.
-Absences can be reported for today with a button, which is disabled by default.
+Per barn: omsorgstider och en veckolista för omsorg, närvaro, nästa lektion, lunch, betyg, kursomdömen,
+kommande frånvaro, kommande uppgifter (två veckor framåt), idrottsdagar och en kalender (med anmäld frånvaro och ledighetsansökningar). För kontot: nyheter, olästa meddelanden och notiser.
+Frånvaro kan anmälas för idag med en knapp, som är inaktiverad som standard.
 
-<img src="Screenshot.png" alt="A child's device in Home Assistant with Vklass sensors" width="300">
+<img src="Screenshot.png" alt="Ett barns enhet i Home Assistant med Vklass-sensorer" width="300">
 
 ## Installation
 
-### HACS (custom repository)
+### HACS (anpassad databas)
 
-1. In HACS, open the menu and choose **Custom repositories**.
-2. Add the repository URL and select category **Integration**.
-3. Install **Vklass** and restart Home Assistant.
+1. Öppna menyn i HACS och välj **Anpassade databaser** (Custom repositories).
+2. Lägg till databasens URL och välj kategorin **Integration**.
+3. Installera **Vklass** och starta om Home Assistant.
 
-### Manual
+### Manuellt
 
-Copy `custom_components/vklass` into your Home Assistant `config/custom_components/` folder and restart.
+Kopiera `custom_components/vklass` till mappen `config/custom_components/` i Home Assistant och starta om.
 
-## Setup
+## Inställning
 
-The settings below are shown during setup, and can be changed later under **Configure**.
+Inställningarna nedan visas vid installationen och kan ändras senare under **Konfigurera**.
 
-### Choose how to log in
+### Välj organisation och inloggning
 
-- **Session cookie (recommended).** Works with BankID and other login methods. Log in to Vklass in your
-  browser, copy the value of the cookie named `se.vklass.authentication`, and paste it into the setup.
-  The cookie can expire. Then Home Assistant asks you for a new one.
-- **Username and password.** Stored in Home Assistant's configuration. Use this only if you cannot
-  use a cookie.
+1. Gå till **Inställningar → Enheter och tjänster → Lägg till integration** och sök efter **Vklass**.
+2. Välj din kommun eller huvudman i listan, samma lista som på Vklass inloggningssida. Därefter visas
+   bara de inloggningssätt som den erbjuder. Lämna tomt om den inte finns, så visas alla.
+3. Välj inloggningssätt:
+   - **Användarnamn och lösenord.** Integrationen loggar in själv och förnyar sessionen utan att du behöver göra något.
+     Lösenordet sparas i Home Assistants konfiguration.
+   - **BankID.** Ange personnummer, skanna sedan QR-koden i dialogen med BankID-appen.
+   - **Freja eID.** Ange personnummer och godkänn i Freja eID-appen.
+   - **Sessionscookie.** Fungerar med alla inloggningssätt, även kommunens egen inloggning. Logga in på
+     Vklass i webbläsaren, kopiera värdet på cookien `se.vklass.authentication` och klistra in det.
 
-Either way, the secret is stored in plain text in Home Assistant's configuration storage.
+Personnumret skickas bara till Vklass för att starta inloggningen och sparas aldrig. BankID, Freja eID
+och cookien ger en session som kan gå ut. Då ber Home Assistant dig att logga in igen på samma sätt.
+Lösenord och session sparas som vanlig text i Home Assistants konfigurationslagring.
 
-1. Go to **Settings → Devices & services → Add integration** and search for **Vklass**.
-2. Choose how to log in, then paste the cookie or enter the username and password for your Vklass
-   parent account. The login is checked before saving.
+I samma dialogruta kan du välja vilka kalenderkategorier som visas i kalendern **Schema**. Du kan också dölja heldagshändelser som sträcker sig över flera dagar, till exempel hela terminer eller planeringar.
 
-In the same dialog you can choose which calendar categories appear in the **Schedule** calendar. You can also hide all-day events that span several days, such as whole terms or plans.
+Där finns också fyra tal: intervall för meddelanden och nyheter (standard 60, 15–240 minuter), dagar med nyheter (standard 7, 1–30), dagar bilagor sparas (standard 30, 1–365) och storlek på bilagecachen (standard 100 MB, 10–2000 MB).
 
-Four numbers can be set there too: the messages and news interval (default 60, 15–240 minutes), days of news (default 7, 1–30), days attachments are kept (default 30, 1–365) and the attachment cache size (default 100 MB, 10–2000 MB).
+Barnen hittas på Vklass välkomstsida. Ett barn som nämns där men saknar kort får platshållarnamnet
+`Student <id>` tills kortet kan läsas.
 
-Children are found on the Vklass welcome page. A child that is referenced there but has no card
-gets the placeholder name `Student <id>` until its card can be read.
+Organisationerna i rullistan på Vklass inloggningssida finns listade i [ORGANISATIONS.md](ORGANISATIONS.md).
 
-The organisations in the drop-down list on the Vklass login page are listed in [ORGANISATIONS.md](ORGANISATIONS.md).
+## Uppdateringsschema
 
-## Refresh schedule
+- **Full uppdatering:** kl. 07:00 och 17:00, samt när Home Assistant startar. Betyg och kurser hämtas bara på fredagar kl. 07 (och efter en omstart).
+- **Närvaro och omsorgstider:** var 15:e minut på vardagar kl. 07:00–08:30 och kl. 15:30–17:00, så att du
+  kan se om ett barn har kommit eller blivit hämtat. Hoppas över dagar då inget barn har omsorg.
+- **Meddelanden och nyheter:** varje timme på vardagar, även nattetid vid cookie-inloggning (pausar 22–06 vid lösenordsinloggning). En gång per dag på helger, kl. 12. Den fulla uppdateringen hämtar dem också. Håller också sessionen vid liv. Intervallet ställs in under **Konfigurera** (15–240 minuter).
+- **Omsorgstid** byter till den nya dagen vid midnatt, från schemat som hämtades dagen innan. Från kl. 07 är det välkomstsidans tid igen.
+- **Nästa lektion** räknas om 10 minuter efter att varje lektion har börjat och strax efter att den har slutat.
+- **Andra klockberoende värden**, som idag, lunchbytet kl. 15:00 och veckan som visas från lördag, räknas om
+  en gång i timmen från sparad data. Vklass anropas inte för detta.
+- **Uppdatera entitet:** `homeassistant.update_entity` på en valfri Vklass-entitet startar en full uppdatering direkt.
 
-- **Full refresh:** at 07:00 and 17:00, and when Home Assistant starts. Grades and courses are fetched only on Fridays at 07:00 (and after a restart).
-- **Attendance and care times:** every 15 minutes on weekdays from 07:00 to 08:30 and from 15:30 to 17:00, so you
-  can see whether a child has arrived or been picked up. Skipped on days when no child has care.
-- **Messages and news:** every hour on weekdays, also overnight with a cookie login (paused 22–06 with a password login). Once a day on weekends, at 12:00. The full refreshes also fetch them. It also keeps the session alive. The interval is set under **Configure** (15–240 minutes).
-- **Care time** switches to the new day at midnight, from the schedule fetched the day before. From 07:00 it is the welcome page's time again.
-- **Next lesson** is recalculated 10 minutes after each lesson starts, and just after it ends.
-- **Other clock-dependent values** such as today, the lunch switch at 15:00 and the week shown from Saturday are
-  recalculated once an hour from stored data. Vklass is not called for this.
-- **Update entity:** `homeassistant.update_entity` on any Vklass entity starts a full refresh now.
+## Hålla sessionen vid liv
 
-## Keeping the session alive
+Kontrollen av meddelanden och nyheter varje timme håller också sessionen aktiv, så att en
+sessionscookie inte förloras på grund av inaktivitet. En session har hållit i över 8 timmar utan något anrop. Om Vklass byter ut cookien sparas det nya värdet
+automatiskt. Om sessionen ändå går ut ber Home Assistant dig att logga in igen.
 
-The hourly check of messages and news also keeps the session active, so a session cookie is not
-lost from inactivity. A session has been seen to last over 8 hours without any request. If Vklass rotates the cookie, the new value is saved
-automatically. If the session expires anyway, Home Assistant asks you to log in again.
+## Entiteter som är inaktiverade som standard
 
-## Entities disabled by default
+När en entitet skapas första gången är den inaktiverad om den inte kan ha data för det barnet. Exempel är
+närvaro och omsorgstider för ett barn utan omsorg. Aktivera dem i Home Assistant om du behöver dem. Reglerna gäller bara nya
+entiteter, så befintliga entiteter behåller sitt tillstånd.
 
-When an entity is first created, it is disabled if it cannot have data for that child. Examples are
-attendance and care times for a child without care. Enable them in Home Assistant if you need them. The rules only apply to new
-entities, so existing entities keep their state.
+## Anmäla frånvaro
 
-## Reporting an absence
+Varje barn har en knapp, **Anmäl frånvaro Vklass**. När du trycker på den anmäls frånvaro från aktuell
+tid till 23:59 samma dag.
 
-Each child has a button, **Report absence today**. Pressing it reports an absence from the current
-time until 23:59 the same day.
+- Knappen är **inaktiverad som standard**. Aktivera den i entitetsinställningarna innan du använder den.
+- Den gör ingenting om en frånvaro redan täcker aktuell tid.
+- Efter anmälan kontrollerar integrationen att Vklass visar den nya frånvaron. Om den inte gör det
+  visar Home Assistant ett felmeddelande, så att du kan kontrollera i Vklass själv.
+- Kontrollera resultatet i Vklass första gången du använder den. Anmälningar går direkt till skolan.
+- En anmälan från en tidpunkt efter skolans sista anmälningstid avvisas av Vklass, och knappen visar ett fel.
 
-- The button is **disabled by default**. Enable it in the entity settings before you use it.
-- It does nothing if an absence already covers the current time.
-- After reporting, the integration checks that Vklass shows the new absence. If it does not,
-  Home Assistant shows an error, so you can check Vklass yourself.
-- Check the result in Vklass the first time you use it. Reports go straight to the school.
-- A report made from a time after the school's cut-off is rejected by Vklass, and the button shows an error.
+## Ändra omsorgstider (åtgärd)
 
-## Changing care times (action)
+Åtgärden `vklass.set_care_day` sparar omsorgstiderna för ett barn och en dag, på samma sätt som när du
+ändrar omsorgsschemat i Vklass. Bara administratörer kan köra den från gränssnittet. Automationer och skript kan också köra den.
 
-The action `vklass.set_care_day` saves the care times for one child and one day, the same as editing
-the care schedule in Vklass. Only administrators can run it from the UI. Automations and scripts can run it too.
-
-| Field | Required | Description |
+| Fält | Krävs | Beskrivning |
 |---|---|---|
-| `student_id` | yes | The child's Vklass id. It is the number at the end of the address of the child's page in Vklass. |
-| `school_id` | yes | The id of the child's school or preschool. |
-| `date` | yes | The day to change. |
-| `start`, `end` | yes | Care times, e.g. `08:00` and `16:00`. |
-| `on_leave` | no | `true` marks the child as on leave that day. |
-| `message` | no | A message to the staff. It is sent to the school. |
+| `student_id` | ja | Barnets id i Vklass. Det är siffrorna i slutet av adressen till barnets sida i Vklass. |
+| `school_id` | ja | Id för barnets skola eller förskola. |
+| `date` | ja | Dagen som ska ändras. |
+| `start`, `end` | ja | Omsorgstider, t.ex. `08:00` och `16:00`. |
+| `on_leave` | nej | `true` markerar barnet som ledigt den dagen. |
+| `message` | nej | Ett meddelande till personalen. Det skickas till skolan. |
 
 ```yaml
 action: vklass.set_care_day
@@ -114,18 +117,18 @@ data:
   end: "15:30"
 ```
 
-The change goes straight to the school. Check it in Vklass the first time you use it.
+Ändringen går direkt till skolan. Kontrollera i Vklass första gången du använder den.
 
-## Events
+## Händelser
 
-Event entities fire when something changes between two updates. They compare data that is fetched anyway, so they cost no extra requests. The first update after start-up only records the current state, so a restart fires nothing.
+Händelse-entiteter utlöses när något ändras mellan två uppdateringar. De jämför data som ändå hämtas, så de kostar inga extra anrop. Första uppdateringen efter start bara registrerar läget, så en omstart utlöser ingenting.
 
-- **Vklass › Events** (account): `new_article` with `id`, `title`, `publish_date`, `children`, `url` and `attachments` (media selector values with `media_content_id`, `media_content_type` and the file name in `metadata.title`, ready for AI Task).
-- **<child> › Events** (one per child, all with `child`):
+- **Vklass › Händelser** (kontot): `new_article` med `id`, `title`, `publish_date`, `children`, `url` och `attachments` (mediaväljarvärden med `media_content_id`, `media_content_type` och filnamnet i `metadata.title`, färdiga för AI Task).
+- **<barn> › Händelser** (en per barn, alla med `child`):
   - `attendance_changed`: `status`, `previous`
   - `checked_in`, `checked_out`: `time`
   - `lesson_cancelled`: `title`, `start`, `end`, `location`, `code`
-  - `new_assignment`: `title`, `kind` (Prov, Inlämningsuppgift, Övrigt), `subject`, `start`, `description` (short), `url`, `assessment`, `attachments`. Only for assignments that were not there at the last update, not for those that come into the two-week window as days pass.
+  - `new_assignment`: `title`, `kind` (Prov, Inlämningsuppgift, Övrigt), `subject`, `start`, `description` (kort), `url`, `assessment`, `attachments`. Bara för uppgifter som inte fanns vid förra uppdateringen, inte för sådana som kommer in i tvåveckorsfönstret när dagarna går.
   - `absence_reported`: `start`, `end`, `type`
   - `leave_status_changed`: `start`, `end`, `status`, `previous`
   - `care_time_changed`: `date`, `start`, `end`, `on_leave`, `closed`, `previous_start`, `previous_end`
@@ -135,26 +138,26 @@ Event entities fire when something changes between two updates. They compare dat
 ```yaml
 triggers:
   - trigger: state
-    entity_id: event.alex_events
+    entity_id: event.alex_handelser
     not_from: unavailable
 conditions:
   - condition: state
-    entity_id: event.alex_events
+    entity_id: event.alex_handelser
     attribute: event_type
     state: lesson_cancelled
 actions:
   - action: notify.notify
     data:
-      message: "{{ trigger.to_state.attributes.title }} is cancelled"
+      message: "{{ trigger.to_state.attributes.title }} är inställd"
 ```
 
-## Attachments
+## Bilagor
 
-Attachments of the news and of upcoming assignments are in the media browser under **Vklass**, one folder per month (`2026-12`) with files named by day, and child when it concerns one (`18_Alex_Julbrev.pdf`, otherwise `18_Julbrev.pdf`), and can be given to AI Task. They are downloaded through the integration's Vklass session the first time they are opened, kept for 30 days (at most 100 MB, both settable under **Configure**) in Home Assistant's cache folder, and downloaded again when needed. They are not put in the media folder. A download that turns out to be a web page (a sign-in or error page) is never saved.
+Bilagor till nyheter och kommande uppgifter finns i mediabläddraren under **Vklass**, en mapp per månad (`2026-12`) med filer namngivna efter dag, och barn när det gäller ett (`18_Alex_Julbrev.pdf`, annars `18_Julbrev.pdf`), och kan ges till AI Task. De hämtas via integrationens Vklass-session första gången de öppnas, sparas i 30 dagar (högst 100 MB, båda går att ändra under **Konfigurera**) i Home Assistants cachemapp och hämtas igen vid behov. De läggs inte i mediamappen. En hämtning som visar sig vara en webbsida (en inloggnings- eller felsida) sparas aldrig.
 
-The news sensor's attributes and the `new_article` and `new_assignment` events carry each attachment's `media_content_id`. The pages of new assignments are read for their attachments and assessment type, at most 5 per refresh and each one once.
+Nyhetssensorns attribut och händelserna `new_article` och `new_assignment` har varje bilagas `media_content_id`. Nya uppgifters sidor läses för bilagor och bedömningstyp, högst 5 per uppdatering och varje sida en gång.
 
-For a notification, `vklass.get_attachment_url` returns a signed link that works without signing in, for the minutes you choose (at most a week, and until Home Assistant restarts). The link is made when asked for and never stored in a state or attribute:
+För en notis ger `vklass.get_attachment_url` en signerad länk som fungerar utan inloggning, i det antal minuter du väljer (högst en vecka, och tills Home Assistant startas om). Länken skapas när den efterfrågas och sparas aldrig i något tillstånd eller attribut:
 
 ```yaml
   - action: vklass.get_attachment_url
@@ -162,7 +165,7 @@ For a notification, `vklass.get_attachment_url` returns a signed link that works
       media_content_id: "{{ trigger.to_state.attributes.attachments[0].media_content_id }}"
       expires: 120
     response_variable: link
-  - action: notify.mobile_app_phone
+  - action: notify.mobile_app_telefon
     data:
       message: "{{ trigger.to_state.attributes.title }}"
       data:
@@ -172,7 +175,7 @@ For a notification, `vklass.get_attachment_url` returns a signed link that works
 ```yaml
 triggers:
   - trigger: state
-    entity_id: event.vklass_events
+    entity_id: event.vklass_handelser
     not_from: unavailable
 conditions:
   - condition: template
@@ -182,8 +185,8 @@ conditions:
 actions:
   - action: ai_task.generate_data
     data:
-      task_name: Summarize school letter
-      instructions: Summarize the attached letter in three short points.
+      task_name: Sammanfatta skolbrev
+      instructions: Sammanfatta det bifogade brevet i tre korta punkter.
       attachments: "{{ trigger.to_state.attributes.attachments }}"
     response_variable: summary
   - action: notify.notify
@@ -192,9 +195,9 @@ actions:
       message: "{{ summary.data }}"
 ```
 
-## Full text of an article or assignment (actions)
+## Hela texten i en nyhet eller uppgift (åtgärder)
 
-`vklass.get_article` returns a news article with its full text and attachments, and `vklass.get_assignment` an assignment with its full description. Give the id from the `new_article` or `new_assignment` event. The text is only returned, never stored in a state or attribute. An article older than the news days is fetched from the Vklass news page. An assignment outside the fetched calendar is read from its own page, which has no title, date or description.
+`vklass.get_article` ger en nyhetsartikel med hela texten och bilagorna, och `vklass.get_assignment` en uppgift med hela beskrivningen. Ange id från händelsen `new_article` eller `new_assignment`. Texten returneras bara och sparas aldrig i något tillstånd eller attribut. En artikel äldre än nyhetsdagarna hämtas från Vklass nyhetssida. En uppgift utanför den hämtade kalendern läses från sin egen sida, som saknar titel, datum och beskrivning.
 
 ```yaml
 triggers:
@@ -210,52 +213,52 @@ actions:
     response_variable: article
   - action: ai_task.generate_data
     data:
-      task_name: Summarize school news
-      instructions: "Summarize in three short points: {{ article.text }}"
+      task_name: Sammanfatta skolnyhet
+      instructions: "Sammanfatta i tre korta punkter: {{ article.text }}"
       attachments: "{{ article.files }}"
     response_variable: summary
 ```
 
-## Suggested notifications
+## Föreslagna notiser
 
-Three example automations are in `examples/`, ready to copy into Home Assistant:
+Tre exempelautomationer finns i `examples/`, färdiga att kopiera in i Home Assistant:
 
-- `notify_unread_messages.yaml`: unread messages or notifications, opens Vklass when tapped.
-- `notify_new_news.yaml`: a new news article, opens the article when tapped.
-- `notify_idrott_tomorrow.yaml`: at 19:00, reminds you which children have idrott tomorrow.
+- `notify_unread_messages.yaml`: olästa meddelanden eller notiser, öppnar Vklass när du trycker på notisen.
+- `notify_new_news.yaml`: en ny nyhet, öppnar nyheten när du trycker på notisen.
+- `notify_idrott_tomorrow.yaml`: kl. 19:00, påminner om vilka barn som har idrott i morgon.
 
-Change the notify service in each file to your own. They are examples, not part of the integration.
-See also `examples/automation_news_to_calendar.yaml` for AI proposals of calendar events.
+Byt notifieringstjänst i varje fil till din egen. De är exempel och ingen del av integrationen.
+Se även `examples/automation_news_to_calendar.yaml` för AI-förslag på kalenderhändelser.
 
-## Removing the integration
+## Ta bort integrationen
 
-1. Go to **Settings → Devices & services**, open **Vklass** and choose **Delete** in the menu.
-2. If you installed it with HACS, remove it in HACS too. Otherwise delete `custom_components/vklass`.
-3. Restart Home Assistant.
+1. Gå till **Inställningar → Enheter och tjänster**, öppna **Vklass** och välj **Ta bort** i menyn.
+2. Om du installerade med HACS tar du bort den där också. Annars raderar du `custom_components/vklass`.
+3. Starta om Home Assistant.
 
-The stored login is deleted with the integration. If you used a session cookie, you can also log out
-of Vklass in the browser to end that session.
+Den sparade inloggningen tas bort med integrationen. Om du använde en sessionscookie kan du också
+logga ut från Vklass i webbläsaren för att avsluta den sessionen.
 
-## Privacy and security
+## Integritet och säkerhet
 
-- Your username and password are stored in Home Assistant's configuration storage in plain text,
-  like other integrations that log in with a password. Use a strong password and keep your
-  Home Assistant instance secure.
-- Some Vklass pages contain links that give access to a calendar without logging in. Do not share
-  these links, and do not paste them into issues, screenshots or chats. If one was shared, revoke
-  it in Vklass.
-- The diagnostics download redacts credentials and contains no child names or ids. Check the file
-  before you attach it to an issue.
+- Ditt användarnamn och lösenord sparas som vanlig text i Home Assistants konfigurationslagring,
+  som andra integrationer som loggar in med lösenord. Använd ett starkt lösenord och håll din
+  Home Assistant-installation säker.
+- Vissa Vklass-sidor innehåller länkar som ger åtkomst till en kalender utan inloggning. Dela inte
+  dessa länkar och klistra inte in dem i ärenden, skärmdumpar eller chattar. Om en länk har delats,
+  återkalla den i Vklass.
+- Diagnostikfilen döljer inloggningsuppgifter och innehåller inga barnnamn eller id:n. Granska filen
+  innan du bifogar den till ett ärende.
 
-## Reporting problems
+## Rapportera problem
 
-Open an issue with:
+Öppna ett ärende (issue) med:
 
-1. The Home Assistant version and the integration version (see the manifest).
-2. What you expected and what happened.
-3. The relevant log lines (search for `vklass`), with names and ids removed.
-4. The diagnostics file, downloaded from the integration's page.
+1. Home Assistant-versionen och integrationens version (se manifestet).
+2. Vad du förväntade dig och vad som hände.
+3. De relevanta loggraderna (sök efter `vklass`), med namn och id:n borttagna.
+4. Diagnostikfilen, nedladdad från integrationens sida.
 
-## Disclaimer
+## Ansvarsfriskrivning
 
-This project is not affiliated with, endorsed by or supported by Vklass. Use it at your own risk.
+Det här projektet är inte knutet till, godkänt av eller stött av Vklass. Använd det på egen risk.

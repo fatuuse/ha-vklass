@@ -6,10 +6,21 @@ Not a test module itself (no test_ functions), so pytest collects nothing extra 
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable
 from types import MappingProxyType, SimpleNamespace, TracebackType
 from typing import Any, Self
 from urllib.parse import urlparse
+
+
+class FakeHeaders(dict[str, Any]):
+    """Response headers with aiohttp's getall(); a list value is several headers."""
+
+    def getall(self, key: str, default: Any = None) -> list[Any]:
+        value = self.get(key)
+        if value is None:
+            return [] if default is None else default
+        return value if isinstance(value, list) else [value]
 
 
 class FakeResp:
@@ -25,7 +36,7 @@ class FakeResp:
         self.status = status
         self._text = text
         self._body = body if body is not None else text.encode()
-        self.headers = headers or {}
+        self.headers = FakeHeaders(headers or {})
         self.cookies: dict[str, Any] = {}
         self.content_length: int | None = None
         self.history: tuple[FakeResp, ...] = ()
@@ -41,6 +52,9 @@ class FakeResp:
 
     async def text(self) -> str:
         return self._text
+
+    async def json(self, content_type: str | None = "application/json") -> Any:
+        return json.loads(self._text)
 
     async def __aenter__(self) -> Self:
         return self
@@ -62,6 +76,12 @@ class FakeCookieJar:
         self._cookies: dict[str, str] = {}
         # Cookies kept for one host only (set without a domain), by name
         self.host_only: dict[str, str] = {}
+
+    def __iter__(self) -> Any:
+        """Morsel-like objects with .key, as aiohttp's jar yields."""
+        return iter(
+            [SimpleNamespace(key=name) for name in {**self._cookies, **self.host_only}]
+        )
 
     def clear(self) -> None:
         self.cleared = True
@@ -100,6 +120,9 @@ class FakeSession:
 
     def get(self, url: str, **kw: Any) -> FakeResp:
         return self.request("GET", url, **kw)
+
+    def post(self, url: str, **kw: Any) -> FakeResp:
+        return self.request("POST", url, **kw)
 
     def respond(self, method: str, url: str, **kw: Any) -> FakeResp:
         if self._respond is not None:

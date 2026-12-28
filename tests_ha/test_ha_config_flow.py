@@ -44,12 +44,24 @@ CHILDREN: dict[str, dict[str, Any]] = {
 CHILDREN_FOR_PASSWORD = "custom_components.vklass.config_flow._children_for_password"
 
 
+async def _choose_organisation(
+    hass: HomeAssistant, result: dict[str, Any]
+) -> dict[str, Any]:
+    """The organisation step: choose the test organisation, which offers every method."""
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"organisation_id": "211"}
+    )
+    assert result["step_id"] == "method"
+    return result
+
+
 async def _start_password_flow(hass: HomeAssistant) -> dict[str, Any]:
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "user"
+    result = await _choose_organisation(hass, result)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_AUTH_METHOD: AUTH_PASSWORD}
     )
@@ -108,6 +120,7 @@ async def _start_cookie_flow(hass: HomeAssistant) -> dict[str, Any]:
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
+    result = await _choose_organisation(hass, result)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_AUTH_METHOD: AUTH_COOKIE}
     )
