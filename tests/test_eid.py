@@ -52,7 +52,7 @@ PENDING_BANKID = """
 <input id="requestToken" type="hidden" aria-hidden="true" value="ajax-token">
 <script>
 $.ajax({ url: '/bankid/qr-code', type: 'post', data: { qrContext: 'test-qr-context', } });
-$.ajax({ url: '/bankid/status', type: 'post', data: { reference: 'test-reference', returnUrl: '' } });
+$.ajax({ url: '/bankid/status', type: 'post', data: { reference: 'test-reference', returnUrl: 'http://custodian.vklass.se/' } });
 </script>
 """
 PENDING_FREJA = """
@@ -91,12 +91,15 @@ def test_pending_bankid_and_freja():
     assert bankid.reference == "test-reference"
     assert bankid.request_token == "ajax-token"
     assert bankid.qr_context == "test-qr-context"
+    # Sent back with every status call, as the login page does
+    assert bankid.return_url == "http://custodian.vklass.se/"
     assert bankid.autostart_url == (
         "bankid:///?autostarttoken=11111111-2222-3333-4444-555555555555&redirect=null"
     )
     freja = eid.parse_pending(PENDING_FREJA)
     assert freja.qr_context is None
     assert freja.autostart_url is None
+    assert freja.return_url == ""
     with pytest.raises(eid.EidError):
         eid.parse_pending("<html>Fel</html>")
 
@@ -174,3 +177,27 @@ async def test_cancelled_login_raises():
     await login.start("19121212-1212")
     with pytest.raises(eid.EidError, match="Avbruten"):
         await login.poll()
+
+
+def test_cookies_the_strict_parser_drops_are_kept():
+    """Vklass answers the status calls with HTTP 403 unless every cookie is sent back."""
+    session = FakeSession()
+    resp = FakeResp(
+        headers={
+            "Set-Cookie": [
+                "bbn_client_id=a:b/c; domain=.vklass.se; path=/; secure",
+                "kept=1; path=/",
+                "broken-without-value",
+                "vk-rmbk=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/",
+            ]
+        }
+    )
+    session.cookie_jar.update_cookies({"kept": "old"})
+    eid._keep_cookies(session, resp)
+    cookies = session.cookie_jar.filter_cookies(None)
+    assert cookies["bbn_client_id"].value == "a:b/c"
+    # A cookie already in the jar is left as aiohttp parsed it
+    assert cookies["kept"].value == "old"
+    assert "broken-without-value" not in cookies
+    # Deleted by the server: not brought back
+    assert "vk-rmbk" not in cookies

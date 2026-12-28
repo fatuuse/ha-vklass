@@ -64,7 +64,9 @@ from .const import (
     DATA_PASSWORD,
     DATA_USERNAME,
     DOMAIN,
+    EID_MAX_ERRORS,
     EID_POLL_INTERVAL,
+    EID_QR_INTERVAL,
     EID_TIMEOUT,
     LIGHT_REFRESH_RANGE,
     NEWS_DAYS_RANGE,
@@ -76,7 +78,7 @@ from .const import (
     OPTION_NEWS_DAYS,
     OPTION_SCHOOL_IDS,
 )
-from .eid_view import qr_page_path, register_qr, set_qr, unregister_qr
+from .eid_view import qr_image_path, register_qr, set_qr, unregister_qr
 from .models import RawChild
 from .settings import bounded_option
 
@@ -470,7 +472,7 @@ class VklassConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg, unu
     async def _async_start_eid(self, ssn: str) -> None:
         await self._async_end_eid()
         assert self._eid_method is not None
-        self._eid_session = aiohttp.ClientSession()
+        self._eid_session = eid.new_session()
         self._eid_login = eid.EidLogin(
             self._eid_session, EID_METHODS[self._eid_method], self._organisation_id
         )
@@ -484,23 +486,33 @@ class VklassConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg, unu
         assert login is not None and self._eid_method is not None
         interval = EID_POLL_INTERVAL[self._eid_method]
         deadline = time.monotonic() + EID_TIMEOUT.total_seconds()
-        next_status = 0.0
+        # The first status call too early answers HTTP 403: wait as the login page does
+        next_status = time.monotonic() + interval
+        errors = 0
         while time.monotonic() < deadline:
+            await asyncio.sleep(EID_QR_INTERVAL)
             if self._qr_token is not None:
                 try:
                     set_qr(self.hass, self._qr_token, await login.qr_code())
                 except (aiohttp.ClientError, TimeoutError, eid.EidError) as err:
                     _LOGGER.debug("BankID QR code not read: %s", err)
             if time.monotonic() >= next_status:
-                status = await login.poll()
+                next_status = time.monotonic() + interval
+                try:
+                    status = await login.poll()
+                except (aiohttp.ClientError, eid.EidHttpError) as err:
+                    errors += 1
+                    if errors >= EID_MAX_ERRORS:
+                        raise
+                    _LOGGER.debug("e-ID status not read (%d): %s", errors, err)
+                    continue
+                errors = 0
                 self._eid_message = status.message or ""
                 if status.done:
                     cookie = login.session_cookie()
                     if cookie is None:
                         raise eid.EidError("No session cookie after the e-ID login")
                     return cookie
-                next_status = time.monotonic() + interval
-            await asyncio.sleep(1)
         raise TimeoutError
 
     async def _async_end_eid(self) -> None:
@@ -524,14 +536,12 @@ class VklassConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg, unu
                 self._async_wait_for_eid(), eager_start=False
             )
         if not self._eid_task.done():
-            pending = self._eid_login.pending if self._eid_login else None
             return self.async_show_progress(
                 step_id="eid_wait",
                 progress_action=self._eid_method or AUTH_BANKID,
                 progress_task=self._eid_task,
                 description_placeholders={
-                    "qr_url": qr_page_path(self._qr_token) if self._qr_token else "",
-                    "autostart_url": (pending.autostart_url if pending else None) or "",
+                    "qr_url": qr_image_path(self._qr_token) if self._qr_token else "",
                 },
             )
         try:

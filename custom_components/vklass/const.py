@@ -143,7 +143,11 @@ COOKIE_AUTH_METHODS: Final = (AUTH_COOKIE, AUTH_BANKID, AUTH_FREJA)
 DATA_ORGANISATION_ID: Final = "organisation_id"
 # How long an e-ID login may wait for the user, and how often its status is asked
 EID_TIMEOUT: Final = timedelta(minutes=3)
-EID_POLL_INTERVAL: Final = {AUTH_BANKID: 2.0, AUTH_FREJA: 4.0}
+# As the Vklass login page: status every 4 s, the first after 4 s; the QR code every second
+EID_POLL_INTERVAL: Final = {AUTH_BANKID: 4.0, AUTH_FREJA: 4.0}
+# Failed status calls in a row before giving up: 10 tries, 4 s apart
+EID_MAX_ERRORS: Final = 10
+EID_QR_INTERVAL: Final = 1.0
 
 # The Vklass session cookie. It is set on the parent domain so every Vklass host receives it.
 COOKIE_NAME: Final = "se.vklass.authentication"

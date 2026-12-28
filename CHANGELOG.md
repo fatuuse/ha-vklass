@@ -1,9 +1,10 @@
 # Changelog
 
-## 1.1.0b1 (test version)
+## 1.1.0
 
 - **Organisation list in the setup:** choose your municipality or school organiser, as on the Vklass login page. Only the login methods it offers are shown next (an organisation with only its own login gets the session cookie). If the list cannot be read, all methods are shown.
-- **Log in with BankID or Freja eID**, besides username and password and the session cookie. Freja eID sends a notice to the app. BankID shows a page with the QR code (refreshed every second) and a link that opens BankID on the same device. The personal identity number is only sent to Vklass and never stored. The login ends with the same session cookie as a pasted one; when it expires, Home Assistant asks you to log in again with the same e-ID.
+- **Log in with BankID or Freja eID**, besides username and password and the session cookie. Freja eID sends a notice to the app. BankID shows the QR code in the dialog, a new frame each second. The personal identity number is only sent to Vklass and never stored. The login ends with the same session cookie as a pasted one; when it expires, Home Assistant asks you to log in again with the same e-ID.
+- The e-ID login works as the Vklass login page: the first status call after 4 s, up to 10 retries, every cookie kept and sent back unquoted.
 - The README is in Swedish by default (`README.md`), English in `README.en.md`.
 
 ## 1.0.0

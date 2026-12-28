@@ -40,8 +40,8 @@ The settings below are shown during setup, and can be changed later under **Conf
 3. Choose how to log in:
    - **Username and password.** The integration logs in by itself and renews the session without you.
      The password is stored in Home Assistant's configuration.
-   - **BankID.** Enter your personal identity number, then open the QR page and scan it with the BankID
-     app, or open BankID on the same device with the link.
+   - **BankID.** Enter your personal identity number, then scan the QR code in the dialog with the BankID
+     app.
    - **Freja eID.** Enter your personal identity number and confirm in the Freja eID app.
    - **Session cookie.** Works with every login method, also the municipality's own login. Log in to
      Vklass in your browser, copy the value of the cookie named `se.vklass.authentication` and paste it.

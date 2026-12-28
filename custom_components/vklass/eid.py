@@ -39,8 +39,8 @@ _LOGGER = logging.getLogger(__name__)
 AUTH_BASE: Final = "https://auth.vklass.se"
 HEADERS: Final = {
     "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+        # The browser the working login was recorded with
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0"
     ),
     "Accept-Language": "sv-SE,sv;q=0.9,en;q=0.5",
 }
@@ -57,6 +57,7 @@ _INPUT_RE: Final = re.compile(r"<input\b[^>]*>", re.DOTALL)
 _ATTR_RE: Final = re.compile(r'(\w[\w-]*)="([^"]*)"')
 _REFERENCE_RE: Final = re.compile(r"reference:\s*'([^']+)'")
 _QR_CONTEXT_RE: Final = re.compile(r"qrContext:\s*'([^']+)'")
+_RETURN_URL_RE: Final = re.compile(r"returnUrl:\s*'([^']*)'")
 _AUTOSTART_RE: Final = re.compile(r"autostarttoken=([0-9a-fA-F-]{36})")
 _SSN_RE: Final = re.compile(r"^(\d{2})?(\d{6})[-+]?(\d{4})$")
 
@@ -82,6 +83,10 @@ class EidError(Exception):
     """The e-ID login failed or was cancelled. The message is Vklass' own text, if any."""
 
 
+class EidHttpError(EidError):
+    """A call answered with an HTTP error. The login page tries again a few times."""
+
+
 @dataclass(frozen=True, slots=True)
 class Organisation:
     """An organisation (municipality or school organiser) on auth.vklass.se."""
@@ -98,6 +103,7 @@ class EidPending:
     request_token: str
     qr_context: str | None
     autostart_token: str | None
+    return_url: str = ""
 
     @property
     def autostart_url(self) -> str | None:
@@ -186,11 +192,13 @@ def parse_pending(page: str) -> EidPending:
         raise EidError("The e-ID login did not start")
     qr_context = _QR_CONTEXT_RE.search(page)
     autostart = _AUTOSTART_RE.search(page)
+    return_url = _RETURN_URL_RE.search(page)
     return EidPending(
         reference=reference.group(1),
         request_token=token,
         qr_context=qr_context.group(1) if qr_context else None,
         autostart_token=autostart.group(1) if autostart else None,
+        return_url=html.unescape(return_url.group(1)) if return_url else "",
     )
 
 
@@ -232,8 +240,39 @@ def normalize_ssn(value: str, today: date | None = None) -> str | None:
     return f"{century}{birth}-{last}"
 
 
+def _keep_cookies(session: aiohttp.ClientSession, resp: aiohttp.ClientResponse) -> None:
+    """Keep every cookie the response sets, also those aiohttp's strict parser drops.
+
+    Vklass answers the e-ID status calls with HTTP 403 without them; the standard library's
+    cookie jar keeps them and the login works.
+    """
+    kept = set(session.cookie_jar.filter_cookies(resp.url))
+    for header in resp.headers.getall("Set-Cookie", []):
+        pair = header.split(";", 1)[0]
+        name, sep, value = pair.partition("=")
+        name = name.strip()
+        attributes = header.lower()
+        # A cookie the server deletes (expired, max-age=0, no value) must not come back
+        deleted = (
+            not value.strip()
+            or "max-age=0" in attributes
+            or "expires=thu, 01 jan 1970" in attributes
+        )
+        if sep and name and name not in kept and not deleted:
+            session.cookie_jar.update_cookies({name: value.strip()}, resp.url)
+
+
+def new_session() -> aiohttp.ClientSession:
+    """A session for one e-ID login. Cookie values are sent as received, never quoted.
+
+    aiohttp quotes values with characters like "/" or ":"; Vklass then answers HTTP 403.
+    """
+    return aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(quote_cookie=False))
+
+
 async def _get_text(session: aiohttp.ClientSession, url: str) -> str:
     async with session.get(url, headers=HEADERS, timeout=TIMEOUT) as resp:
+        _keep_cookies(session, resp)
         if resp.status != 200:
             raise EidError(f"{yarl.URL(url).path} returned HTTP {resp.status}")
         return await resp.text()
@@ -287,10 +326,16 @@ class EidLogin:
             headers={**HEADERS, "Origin": AUTH_BASE, "Referer": f"{AUTH_BASE}/"},
             timeout=TIMEOUT,
         ) as resp:
+            _keep_cookies(self._session, resp)
             if resp.status != 200:
                 raise EidError(f"The e-ID start returned HTTP {resp.status}")
             self.pending = parse_pending(await resp.text())
-        _LOGGER.debug("%s login started", self.method)
+        # Cookie names only, never values: shows whether the anti-forgery cookie was kept
+        _LOGGER.debug(
+            "%s login started (cookies: %s)",
+            self.method,
+            sorted({cookie.key for cookie in self._session.cookie_jar}),
+        )
         return self.pending
 
     def _ajax_headers(self) -> dict[str, str]:
@@ -301,8 +346,13 @@ class EidLogin:
             "Accept": "application/json, text/javascript, */*; q=0.01",
             "X-Requested-With": "XMLHttpRequest",
             "RequestVerificationToken": self.pending.request_token,
+            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
             "Origin": AUTH_BASE,
             "Referer": f"{AUTH_BASE}/",
+            # As the browser's own calls from the login page
+            "Sec-Fetch-Dest": "empty",
+            "Sec-Fetch-Mode": "cors",
+            "Sec-Fetch-Site": "same-origin",
         }
 
     async def _post_json(self, action: str, data: dict[str, str]) -> dict[str, Any]:
@@ -312,8 +362,9 @@ class EidLogin:
             headers=self._ajax_headers(),
             timeout=TIMEOUT,
         ) as resp:
+            _keep_cookies(self._session, resp)
             if resp.status != 200:
-                raise EidError(f"{action} returned HTTP {resp.status}")
+                raise EidHttpError(f"{action} returned HTTP {resp.status}")
             payload = await resp.json(content_type=None)
         if not isinstance(payload, dict):
             raise EidError(f"{action} did not answer with an object")
@@ -340,7 +391,8 @@ class EidLogin:
         if self.pending is None:
             raise EidError("The e-ID login has not started")
         payload = await self._post_json(
-            "status", {"reference": self.pending.reference, "returnUrl": ""}
+            "status",
+            {"reference": self.pending.reference, "returnUrl": self.pending.return_url},
         )
         message = payload.get("statusMessage")
         text = message if isinstance(message, str) and message else None

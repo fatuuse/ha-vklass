@@ -83,7 +83,7 @@
       "no_children": "Inga barn hittades på kontot."
     },
     "progress": {
-      "bankid": "Öppna BankID-appen och skanna QR-koden på [den här sidan]({qr_url}), eller [öppna BankID på den här enheten]({autostart_url}). Inloggningen fortsätter här när du har godkänt.",
+      "bankid": "Skanna QR-koden med BankID-appen. Inloggningen fortsätter här när du har godkänt.\n\n![BankID QR-kod]({qr_url})",
       "freja": "Godkänn inloggningen i Freja eID-appen. Inloggningen fortsätter här när du har godkänt."
     }
   },

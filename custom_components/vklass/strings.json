@@ -83,7 +83,7 @@
       "no_children": "No children were found on this account."
     },
     "progress": {
-      "bankid": "Open the BankID app and scan the QR code on [this page]({qr_url}), or [open BankID on this device]({autostart_url}). The login continues here when you have confirmed.",
+      "bankid": "Scan the QR code with the BankID app. The login continues here when you have confirmed.\n\n![BankID QR code]({qr_url})",
       "freja": "Confirm the login in the Freja eID app. The login continues here when you have confirmed."
     }
   },
