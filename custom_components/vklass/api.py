@@ -602,6 +602,8 @@ class VklassClient:
                 "end": end.isoformat(),
             },
             headers={"Accept": "text/html"},
+            # Per child: a child without a schedule may get HTTP 403
+            optional=True,
         )
         try:
             payload = json.loads(await response.text())
@@ -642,6 +644,7 @@ class VklassClient:
         response = await self._request(
             "POST",
             f"{BASE_URL}/CareSchedule/SaveChanges",
+            optional=True,
             data={
                 "Changes[0].DeviationScheduleDayId": "",
                 "Changes[0].Date": day.isoformat(),
@@ -689,6 +692,8 @@ class VklassClient:
                 "GET",
                 f"{BASE_URL}/StudyOverview/Grades/{student_id}",
                 params={"school": str(school_id), "X-Requested-With": "XMLHttpRequest"},
+                # A child without grades (younger pupils) gets HTTP 403, also with a good session
+                optional=True,
             )
         ).text()
         parsed = await self._in_executor(parse_grades, page)
@@ -711,7 +716,11 @@ class VklassClient:
             params["school"] = str(school_id)
         page = await (
             await self._request(
-                "GET", f"{BASE_URL}/StudyOverview/Courses/{student_id}", params=params
+                "GET",
+                f"{BASE_URL}/StudyOverview/Courses/{student_id}",
+                params=params,
+                # As for grades: not every child has the page
+                optional=True,
             )
         ).text()
         parsed = await self._in_executor(parse_courses, page)
@@ -727,7 +736,10 @@ class VklassClient:
         try:
             page = await (
                 await self._request(
-                    "GET", f"{BASE_URL}/StudyOverview/Student/{student_id}", retry=False
+                    "GET",
+                    f"{BASE_URL}/StudyOverview/Student/{student_id}",
+                    retry=False,
+                    optional=True,
                 )
             ).text()
         except (VklassConnectionError, VklassAuthError) as err:
@@ -897,9 +909,10 @@ class VklassClient:
 
         Returns an AbsenceReportResult. Raises VklassConnectionError when the form
         cannot be used or when Vklass does not show the new report afterwards, so the caller
-        never assumes success.
+        never assumes success. HTTP 403 on the absence pages is "not available"
+        (VklassNotAvailableError), not an expired session.
         """
-        page = await (await self._request("GET", ABSENCE_URL)).text()
+        page = await (await self._request("GET", ABSENCE_URL, optional=True)).text()
         if _covers(await self._in_executor(parse_absences, page), student_id, now):
             return AbsenceReportResult.ALREADY_ABSENT
 
@@ -925,6 +938,7 @@ class VklassClient:
         await self._request(
             "POST",
             f"{BASE_URL}/Absence/Notify",
+            optional=True,
             data={
                 "__RequestVerificationToken": token,
                 "Notify.FormOnly": "False",
@@ -941,7 +955,7 @@ class VklassClient:
         )
 
         confirmed = parse_absences(
-            await (await self._request("GET", ABSENCE_URL)).text()
+            await (await self._request("GET", ABSENCE_URL, optional=True)).text()
         )
         if not _covers(confirmed, student_id, now):
             raise VklassConnectionError("Vklass did not confirm the absence report")
@@ -958,7 +972,7 @@ class VklassClient:
 
     async def get_absences(self) -> dict[int, list[AbsenceReport]]:
         """Return current and upcoming absence reports per student id (read-only)."""
-        page = await (await self._request("GET", ABSENCE_URL)).text()
+        page = await (await self._request("GET", ABSENCE_URL, optional=True)).text()
         parsed = await self._in_executor(parse_absences, page)
         _LOGGER.debug("Absences: %d students with reports", len(parsed))
         return parsed

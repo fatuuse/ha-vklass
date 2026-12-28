@@ -590,7 +590,10 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         ):
             _LOGGER.debug("Calendar view: range answered from a recent request")
             return cached[1]
-        events = await self.client.get_calendar(student_id, start, end)
+        try:
+            events = await self.client.get_calendar(student_id, start, end)
+        except VklassNotAvailableError:
+            events = []
         # Drop expired ranges, then keep this one
         self._calendar_ranges = {
             k: v
@@ -824,6 +827,11 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
                 dict[int, list[AbsenceReport]] | None
             ) = await self.client.get_absences()
             self._failing_sources.discard("absences")
+        except VklassNotAvailableError:
+            # The account cannot open the absence page: no absences, and no failure
+            _LOGGER.debug("Absences: not available for this account")
+            self._failing_sources.discard("absences")
+            absences = {}
         except VklassConnectionError as err:
             self._log_source_failure("absences", "absences", err)
             absences = None
@@ -843,11 +851,23 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         # the calendar view (week views start on Monday) is answered without a request.
         window = calendar_window(now)
         self._calendar_ranges.clear()
+        calendar_failed = False
         for key, child in children.items():
             events: list[CalendarItem] = []
             if child.id is not None:
-                events = await self.client.get_calendar(child.id, *window)
-                self._calendar_windows[child.id] = window
+                try:
+                    events = await self.client.get_calendar(child.id, *window)
+                    self._calendar_windows[child.id] = window
+                except VklassNotAvailableError:
+                    # This child has no calendar: the others are still fetched
+                    _LOGGER.debug("Calendar: not available for a child")
+                    self._calendar_windows[child.id] = window
+                except VklassConnectionError as err:
+                    # One child's calendar failing does not stop the refresh: keep its last one
+                    self._log_source_failure("calendar", "a child's calendar", err)
+                    calendar_failed = True
+                    previous = self.data.children.get(key) if self.data else None
+                    events = list(previous.calendar_events) if previous else []
             child.calendar_events = events
             child.care_raw = care.get(child.id) if child.id is not None else None
             if leave is not None:
@@ -871,6 +891,8 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
                     )
                 )
 
+        if not calendar_failed:
+            self._failing_sources.discard("calendar")
         await self._async_assignment_details(children, now.date())
         _recompute(children, now, self.config_entry.options)
 
