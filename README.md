@@ -9,10 +9,6 @@
 [![Tester och kontroller](https://img.shields.io/github/check-runs/fatuuse/ha-vklass/main?label=tester)](https://github.com/fatuuse/ha-vklass/actions)
 [![Installationer](https://img.shields.io/badge/dynamic/json?label=installationer&query=%24.vklass.total&url=https%3A%2F%2Fanalytics.home-assistant.io%2Fcustom_integrations.json)](https://analytics.home-assistant.io/custom_integrations.json)
 
-[![Lägg till i HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=fatuuse&repository=ha-vklass&category=integration)
-
-[![Lägg till integrationen](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=vklass)
-
 En inofficiell anpassad integration för [Vklass](https://www.vklass.se), den svenska skolplattformen.
 Den läser information från ditt vårdnadshavarkonto och skapar sensorer per barn i Home Assistant.
 
@@ -31,6 +27,8 @@ Frånvaro kan anmälas för idag med en knapp, som är inaktiverad som standard.
 1. Öppna menyn i HACS och välj **Anpassade databaser** (Custom repositories).
 2. Lägg till databasens URL och välj kategorin **Integration**.
 3. Installera **Vklass** och starta om Home Assistant.
+[![Lägg till integrationen](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=vklass)
+
 
 ### Manuellt
 
@@ -39,6 +37,8 @@ Kopiera `custom_components/vklass` till mappen `config/custom_components/` i Hom
 ## Inställning
 
 Inställningarna nedan visas vid installationen och kan ändras senare under **Konfigurera**.
+[![Lägg till i HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=fatuuse&repository=ha-vklass&category=integration)
+
 
 ### Välj organisation och inloggning
 
