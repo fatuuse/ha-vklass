@@ -12,6 +12,7 @@
 [![Lägg till i HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=fatuuse&repository=ha-vklass&category=integration)
 
 [![Lägg till integrationen](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=vklass)
+
 En inofficiell anpassad integration för [Vklass](https://www.vklass.se), den svenska skolplattformen.
 Den läser information från ditt vårdnadshavarkonto och skapar sensorer per barn i Home Assistant.
 
