@@ -34,6 +34,7 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -336,7 +337,9 @@ class VklassConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg, unu
         if not self._organisations:
             return await self.async_step_method()
 
-        options = [{"value": str(o.id), "label": o.name} for o in self._organisations]
+        options = [
+            SelectOptionDict(value=str(o.id), label=o.name) for o in self._organisations
+        ]
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
@@ -345,10 +348,7 @@ class VklassConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg, unu
                         SelectSelectorConfig(
                             options=[
                                 *options,
-                                {
-                                    "value": OTHER_ORGANISATION,
-                                    "label": "–",
-                                },
+                                SelectOptionDict(value=OTHER_ORGANISATION, label="–"),
                             ],
                             mode=SelectSelectorMode.DROPDOWN,
                         )
@@ -519,7 +519,10 @@ class VklassConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg, unu
     ) -> ConfigFlowResult:
         """Wait for the user to confirm in the app."""
         if self._eid_task is None:
-            self._eid_task = self.hass.async_create_task(self._async_wait_for_eid())
+            # Not eager: the progress is always shown before the login can finish
+            self._eid_task = self.hass.async_create_task(
+                self._async_wait_for_eid(), eager_start=False
+            )
         if not self._eid_task.done():
             pending = self._eid_login.pending if self._eid_login else None
             return self.async_show_progress(
