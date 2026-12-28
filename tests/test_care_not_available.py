@@ -1,4 +1,7 @@
-"""An account without care gets HTTP 403 on the care schedule. That is not an expired session."""
+"""Pages not every account or child has answer HTTP 403. That is not an expired session.
+
+The care schedule (no care), grades and courses (a younger child) and the absence page.
+"""
 
 from __future__ import annotations
 
@@ -61,3 +64,49 @@ async def test_redirect_on_care_page_is_still_a_session_problem() -> None:
     client = api.VklassClient(session, cookie="test-cookie")  # type: ignore[arg-type]
     with pytest.raises(api.VklassAuthError):
         await client.get_care_schedule()
+
+
+async def test_cookie_child_without_grades_or_courses_is_not_an_auth_error() -> None:
+    """A younger child gets HTTP 403 on the grades page, also with a good cookie."""
+    session = _session({"/StudyOverview/Grades/": 403, "/StudyOverview/Courses/": 403})
+    client = api.VklassClient(session, cookie="test-cookie")  # type: ignore[arg-type]
+    with pytest.raises(api.VklassNotAvailableError):
+        await client.get_grades(222, 1)
+    with pytest.raises(api.VklassNotAvailableError):
+        await client.get_courses(222, 1)
+
+
+async def test_password_child_without_grades_does_not_sign_in_again() -> None:
+    session = _session({"/StudyOverview/Grades/": 403})
+    client = api.VklassClient(session, "test-user", "test-pass")  # type: ignore[arg-type]
+    client._authenticated = True
+    with pytest.raises(api.VklassNotAvailableError):
+        await client.get_grades(222, 1)
+    assert len(session.calls) == 1
+
+
+async def test_cookie_account_without_the_absence_page_is_not_an_auth_error() -> None:
+    session = _session({"/Absence/Notify/": 403})
+    client = api.VklassClient(session, cookie="test-cookie")  # type: ignore[arg-type]
+    with pytest.raises(api.VklassNotAvailableError):
+        await client.get_absences()
+
+
+async def test_cookie_child_without_a_calendar_is_not_an_auth_error() -> None:
+    session = _session({"/Events/FullCalendar": 403})
+    client = api.VklassClient(session, cookie="test-cookie")  # type: ignore[arg-type]
+    with pytest.raises(api.VklassNotAvailableError):
+        await client.get_calendar(222)
+
+
+async def test_cookie_absence_report_refused_is_not_an_auth_error() -> None:
+    session = _session({"/Absence/Notify": 403})
+    client = api.VklassClient(session, cookie="test-cookie")  # type: ignore[arg-type]
+    with pytest.raises(api.VklassNotAvailableError):
+        await client.report_absence_today(222, api.datetime(2026, 12, 14, 8))
+
+
+async def test_cookie_school_discovery_refused_finds_nothing() -> None:
+    session = _session({"/StudyOverview/Student/": 403})
+    client = api.VklassClient(session, cookie="test-cookie")  # type: ignore[arg-type]
+    assert await client.discover_school_ids(222) == []

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0
+
+- A child without grades or courses no longer stops the integration with a cookie login. The grades page answers HTTP 403 for such a child, also with a valid cookie, and that was taken for an expired session, so a new cookie was asked for again and again. The same goes for the calendar (per child), school id discovery, reporting an absence and changing care time: HTTP 403 there means "not available", like on the care schedule (#19). If one child's calendar fails in another way, the refresh goes on and that child keeps its last calendar. Only the pages every account has (welcome page, account settings, news, unread counters) still take HTTP 403 as an expired session.
+
 ## 0.5.3
 
 - Times follow Home Assistant's time zone, not the operating system's. Vklass gives wall-clock times without a zone; they were read in the system's zone, which in a container is often UTC, so calendar times could be off by one or two hours. Timers over a daylight saving change count real time. Tests cover Home Assistant in Europe/Stockholm on a UTC system, winter and summer time, and events that pass midnight.
