@@ -11,7 +11,7 @@ test = [
     "pytest",
     "pytest-asyncio",
     "pytest-cov",
-    "aiohttp",
+    "aiohttp>=3.11",
 ]
 # Tests in a real Home Assistant. Pulls in Home Assistant itself, so it is a separate group.
 test-ha = [
