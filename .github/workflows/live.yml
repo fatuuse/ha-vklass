@@ -1,0 +1,28 @@
+name: Vklass live check
+
+# Checks the public Vklass pages the integration depends on: the sign-in form and that
+# protected pages redirect to it without a session. No sign-in and no secrets.
+# Runs only on a schedule: once a month, on the 1st at 05:17 UTC.
+on:
+  schedule:
+    - cron: "17 5 1 * *"
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: vklass.se
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install dependencies
+        run: pip install aiohttp "beautifulsoup4>=4.12"
+      - name: Check vklass.se
+        run: python scripts/live_check.py

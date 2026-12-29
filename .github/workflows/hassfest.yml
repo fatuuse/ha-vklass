@@ -1,0 +1,24 @@
+name: Hassfest
+
+# Home Assistant's own validation of the integration (manifest, translations, services).
+# Also once a month (the 1st at 05:37 UTC), so changes in new Home Assistant versions are
+# caught even when the repository itself has not changed.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "37 5 1 * *"
+
+permissions:
+  contents: read
+
+jobs:
+  hassfest:
+    name: Hassfest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: home-assistant/actions/hassfest@master

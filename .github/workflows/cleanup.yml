@@ -25,15 +25,16 @@ on:
           - all except the latest per workflow
         default: failed and cancelled
 
-permissions:
-  contents: write
-  actions: write
+permissions: {}
 
 jobs:
   delete-release:
     name: Delete release
     if: github.event_name == 'release' || inputs.tag != ''
     runs-on: ubuntu-latest
+    permissions:
+      # Delete the release and its tag
+      contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -65,6 +66,9 @@ jobs:
     # Runs after the release job, also when that job was skipped
     if: always() && (github.event_name == 'release' || inputs.runs != 'none') && needs.delete-release.result != 'failure'
     runs-on: ubuntu-latest
+    permissions:
+      # Delete workflow runs
+      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}

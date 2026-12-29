@@ -1,0 +1,39 @@
+name: Home Assistant beta
+
+# The Home Assistant tests against the coming release, so changes in Home Assistant's internal
+# APIs show up before they reach users. The beta is out on the first Wednesday of the month:
+# runs every Thursday at 06:23 UTC, and by hand. Separate from Tests, so a beta that breaks
+# something (often fixed before the release) never turns Tests or the README badge red.
+on:
+  schedule:
+    - cron: "23 6 * * 4"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest-beta:
+    name: pytest (Home Assistant beta)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install the Home Assistant beta
+        # Pre-releases of the test harness pin the Home Assistant beta
+        run: uv sync --group test-ha --prerelease allow
+
+      - name: Home Assistant version
+        run: uv run python -c "from homeassistant.const import __version__; print(__version__)"
+
+      - name: Run pytest
+        run: uv run pytest tests_ha
+
+      - name: mypy --strict
+        run: uv run mypy --strict custom_components/vklass_guardian
