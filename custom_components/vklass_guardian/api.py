@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import html
 import json
 import logging
@@ -34,6 +35,7 @@ from .const import (
     COOKIE_NAME,
     DATA_COOKIE,
     DATA_PASSWORD,
+    DATA_SESSION,
     DATA_USERNAME,
     HOME_URL,
     LEAVE_URL,
@@ -127,8 +129,21 @@ class _LoginPacing:
     refusals: int = 0
 
 
+# Attachments listed per news article; the rest are logged at debug level
+MAX_NEWS_FILES: Final = 5
+
 # Per username, for the whole Home Assistant run, so a reloaded entry keeps the pacing
 _LOGIN_PACING: dict[str, _LoginPacing] = {}
+
+
+def _pacing_key(username: str | None) -> str:
+    """One key per account, however the name was typed (spaces, letter case)."""
+    return (username or "").strip().casefold()
+
+
+def _key_tag(key: str) -> str:
+    """A short, non-reversible tag for logs, so a blocked account can be told apart without its name."""
+    return hashlib.sha256(key.encode()).hexdigest()[:8]
 
 
 class VklassSessionExpiredError(VklassConnectionError):
@@ -179,6 +194,7 @@ class VklassClient:
         cookie: str | None = None,
         on_cookie_update: Callable[[str], None] | None = None,
         *,
+        session_cookie: str | None = None,
         paced: bool = True,
         executor: Executor | None = None,
         file_session: aiohttp.ClientSession | None = None,
@@ -212,13 +228,25 @@ class VklassClient:
         self._last_login = float("-inf")
         # Sign-in redirect not followed yet. Followed only if the next request is refused.
         self._pending_redirect: str | None = None
+        # The session value last seen or handed to the owner: only a new one is handed over
+        self._known_cookie: str | None = (
+            cookie if cookie is not None else session_cookie
+        )
         if cookie is not None:
-            morsel: SimpleCookie = SimpleCookie()
-            morsel[COOKIE_NAME] = cookie
-            morsel[COOKIE_NAME]["domain"] = COOKIE_DOMAIN
-            morsel[COOKIE_NAME]["path"] = "/"
-            self._session.cookie_jar.update_cookies(morsel)
+            self._seed_cookie(cookie)
             self._authenticated = True
+        elif session_cookie is not None:
+            # A password login's session from before a restart: used as long as Vklass accepts
+            # it. A refusal signs in with the password again (self._cookie stays None).
+            self._seed_cookie(session_cookie)
+            self._authenticated = True
+
+    def _seed_cookie(self, value: str) -> None:
+        morsel: SimpleCookie = SimpleCookie()
+        morsel[COOKIE_NAME] = value
+        morsel[COOKIE_NAME]["domain"] = COOKIE_DOMAIN
+        morsel[COOKIE_NAME]["path"] = "/"
+        self._session.cookie_jar.update_cookies(morsel)
 
     async def _in_executor(self, func: Callable[[*_Ts], _T], *args: *_Ts) -> _T:
         """Run a parsing function outside the event loop."""
@@ -265,16 +293,20 @@ class VklassClient:
             _LOGGER.debug("Login: using the session cookie, no sign-in request needed")
             self._authenticated = True
             return
-        user_key = (self._username or "").casefold()
+        user_key = _pacing_key(self._username)
         pacing = _LOGIN_PACING.setdefault(user_key, _LoginPacing())
         now = time.monotonic()
         if self._paced and now < pacing.next_allowed:
             _LOGGER.debug(
-                "Login: waiting %d s before the next sign-in attempt",
+                "Login: waiting %d s before the next sign-in attempt (account %s)",
                 pacing.next_allowed - now,
+                _key_tag(user_key),
             )
             raise VklassConnectionError("Waiting before signing in to Vklass again")
-        pacing.next_allowed = now + LOGIN_MIN_GAP.total_seconds()
+        if self._paced:
+            # Only background sign-ins set the gap. A setup or re-authentication form is the
+            # user's own attempt: it must not hold back the entry's sign-ins, nor be held back
+            pacing.next_allowed = now + LOGIN_MIN_GAP.total_seconds()
         _LOGGER.debug("Login: starting sign-in with username and password")
         self._session.cookie_jar.clear()
         self._pending_redirect = None
@@ -330,6 +362,8 @@ class VklassClient:
                 # A check in the setup or re-authentication: the entry's own sign-in follows
                 # right after and must not wait for the minimum gap (setup "not ready" for minutes)
                 pacing.next_allowed = 0.0
+            # The new session is handed to the owner, so a restart does not sign in again
+            self._sync_cookie()
             return
         if response.status == 200:
             # Back off: 15 min, 30 min, 1 h, 2 h, then 3 h between attempts while refused
@@ -339,7 +373,7 @@ class VklassClient:
             )
             pacing.refusals += 1
             pacing.next_allowed = time.monotonic() + backoff
-            good = _LAST_GOOD_LOGIN.get((self._username or "").casefold())
+            good = _LAST_GOOD_LOGIN.get(user_key)
             if (
                 good is not None
                 and time.monotonic() - good < LOGIN_BLOCK_WINDOW.total_seconds()
@@ -798,15 +832,20 @@ class VklassClient:
         return ids
 
     def _sync_cookie(self) -> None:
-        """Pick up a rotated session cookie from the response and tell the owner about it."""
-        if self._cookie is None:
-            return
+        """Pick up a new session cookie from the response and tell the owner about it.
+
+        Covers cookie logins (rotated values) and password logins (the session the owner keeps
+        so that a restart does not sign in again).
+        """
         jar_cookies = self._session.cookie_jar.filter_cookies(yarl.URL(BASE_URL))
         morsel = jar_cookies.get(COOKIE_NAME)
-        if morsel is not None and morsel.value != self._cookie:
+        if morsel is None or morsel.value == self._known_cookie:
+            return
+        self._known_cookie = morsel.value
+        if self._cookie is not None:
             self._cookie = morsel.value
-            if self._on_cookie_update is not None:
-                self._on_cookie_update(self._cookie)
+        if self._on_cookie_update is not None:
+            self._on_cookie_update(morsel.value)
 
     async def download_file(self, url: str, max_bytes: int) -> bytes:
         """Download an attachment from files.vklass.se with the session.
@@ -881,7 +920,10 @@ class VklassClient:
             break
         if problem is not None:
             raise VklassNotAvailableError(f"File {problem}")
-        _LOGGER.debug("Attachment %s: not available (HTTP %s)", key, status)
+        _LOGGER.debug("Attachment %s: HTTP %s", key, status)
+        if status >= 500 or status == 429:
+            # Temporary: the file may be there next time. Not "removed" (NotAvailable)
+            raise VklassConnectionError(f"File returned HTTP {status}")
         raise VklassNotAvailableError(f"File returned HTTP {status}")
 
     def _session_cookie(self) -> str | None:
@@ -1044,13 +1086,26 @@ class VklassClient:
         if not isinstance(data, dict):
             raise VklassConnectionError("Unexpected scoreboard format")
         _LOGGER.debug("Scoreboard: keys %s", sorted(data))
-        # Keep only the counters, and only when they are numbers
+        # Keep only the counters, and only when they are counts
         scoreboard: Scoreboard = {}
-        if isinstance(messages := data.get("messages"), int):
+        if (messages := _count(data.get("messages"))) is not None:
             scoreboard["messages"] = messages
-        if isinstance(notifications := data.get("notifications"), int):
+        if (notifications := _count(data.get("notifications"))) is not None:
             scoreboard["notifications"] = notifications
         return scoreboard
+
+
+def _count(value: object) -> int | None:
+    """A counter as an int: whole numbers, also as text or whole floats. None for anything else."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    return None
 
 
 # The care schedule overview page has no JSON endpoint we use, but it embeds
@@ -1230,7 +1285,15 @@ def parse_grades(page: str) -> Grades:
             subjects[item["subjectName"]] = grades
 
         merit: dict[str, float] = {}
-        for label, value in zip(labels, pages.merit_cells(page)):
+        cells = pages.merit_cells(page)
+        if len(cells) != len(labels):
+            # Shorter lists would silently drop merit values: say so in the debug log
+            _LOGGER.debug(
+                "Grades: %d merit cells for %d terms, merit values may be missing",
+                len(cells),
+                len(labels),
+            )
+        for label, value in zip(labels, cells):
             if value and value != "-":
                 try:
                     merit[label] = float(value.replace(",", "."))
@@ -1396,12 +1459,19 @@ def client_for_data(
     executor: Executor | None = None,
     file_session: aiohttp.ClientSession | None = None,
 ) -> VklassClient:
-    """Build a client from config entry data, using either a cookie or username and password."""
+    """Build a client from config entry data, using either a cookie or username and password.
+
+    A password entry also keeps its session cookie (DATA_SESSION), so a restart does not sign in
+    again. Without it, or once Vklass refuses it, the password is used.
+    """
     # BankID and Freja eID end with the same session cookie as a pasted one
     if data.get(CONF_AUTH_METHOD) in COOKIE_AUTH_METHODS:
+        cookie = data.get(DATA_COOKIE)
+        if not cookie:
+            raise VklassAuthError("The session cookie is missing")
         return VklassClient(
             session,
-            cookie=data[DATA_COOKIE],
+            cookie=cookie,
             on_cookie_update=on_cookie_update,
             executor=executor,
             file_session=file_session,
@@ -1410,6 +1480,8 @@ def client_for_data(
         session,
         data[DATA_USERNAME],
         data[DATA_PASSWORD],
+        session_cookie=data.get(DATA_SESSION),
+        on_cookie_update=on_cookie_update,
         executor=executor,
         file_session=file_session,
     )
@@ -1589,6 +1661,14 @@ def _news_entry(article: dict[str, Any]) -> NewsItem:
                     "url": urljoin(BASE_URL + "/", url),
                 }
             )
+    shown_files = files[:MAX_NEWS_FILES]
+    if len(shown_files) < len(files):
+        _LOGGER.debug(
+            "News article %s: %d attachments, the first %d are listed",
+            article.get("id"),
+            len(files),
+            len(shown_files),
+        )
     return {
         "id": article.get("id"),
         "url": f"{BASE_URL}/Home/News/{article['id']}" if article.get("id") else None,
@@ -1598,7 +1678,7 @@ def _news_entry(article: dict[str, Any]) -> NewsItem:
         "intro": pages.html_text(article.get("introText")),
         "text": pages.html_text(article.get("text")),
         "tags": article.get("tags"),
-        "files": files[:5],
+        "files": shown_files,
         "children": [
             c.get("name") for c in article.get("children") or [] if isinstance(c, dict)
         ],

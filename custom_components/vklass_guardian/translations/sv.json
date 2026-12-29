@@ -84,7 +84,7 @@
       "wrong_account": "Inloggningen gäller ett annat Vklass-konto. Logga in med kontot som lades till."
     },
     "progress": {
-      "bankid": "Skanna QR-koden med BankID-appen. Inloggningen fortsätter här när du har godkänt.\n\n![BankID QR-kod]({qr_url})",
+      "bankid": "Har du BankID på den här enheten? [Öppna BankID-appen]({autostart_url})\n\nAnnars: skanna QR-koden med BankID-appen. Inloggningen fortsätter här när du har godkänt.\n\n![BankID QR-kod]({qr_url})",
       "freja": "Godkänn inloggningen i Freja eID-appen. Inloggningen fortsätter här när du har godkänt."
     }
   },
@@ -276,6 +276,9 @@
   "exceptions": {
     "login_rejected": {
       "message": "Vklass avvisade inloggningen. Autentisera integrationen igen."
+    },
+    "cookie_missing": {
+      "message": "Vklass-sessionskakan saknas. Autentisera integrationen igen."
     },
     "absence_report_failed": {
       "message": "Det gick inte att anmäla frånvaro: {error}"
