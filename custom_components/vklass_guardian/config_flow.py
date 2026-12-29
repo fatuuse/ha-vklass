@@ -554,6 +554,13 @@ class VklassConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg, unu
                     return cookie
         raise TimeoutError
 
+    def _autostart_url(self) -> str:
+        """The link that opens the BankID app on this device; empty when Vklass gave none."""
+        pending = self._eid_login.pending if self._eid_login is not None else None
+        if pending is None or pending.autostart_url is None:
+            return ""
+        return pending.autostart_url
+
     async def _async_end_eid(self) -> None:
         if self._eid_task is not None and not self._eid_task.done():
             self._eid_task.cancel()
@@ -581,6 +588,7 @@ class VklassConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg, unu
                 progress_task=self._eid_task,
                 description_placeholders={
                     "qr_url": qr_image_path(self._qr_token) if self._qr_token else "",
+                    "autostart_url": self._autostart_url(),
                 },
             )
         try:

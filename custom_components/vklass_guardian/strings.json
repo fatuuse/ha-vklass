@@ -84,7 +84,7 @@
       "wrong_account": "This login is for another Vklass account. Log in with the account that was set up."
     },
     "progress": {
-      "bankid": "Scan the QR code with the BankID app. The login continues here when you have confirmed.\n\n![BankID QR code]({qr_url})",
+      "bankid": "On this device? [Open the BankID app]({autostart_url})\n\nOtherwise, scan the QR code with the BankID app. The login continues here when you have confirmed.\n\n![BankID QR code]({qr_url})",
       "freja": "Confirm the login in the Freja eID app. The login continues here when you have confirmed."
     }
   },
@@ -276,6 +276,9 @@
   "exceptions": {
     "login_rejected": {
       "message": "Vklass rejected the login. Re-authenticate the integration."
+    },
+    "cookie_missing": {
+      "message": "The Vklass session cookie is missing. Re-authenticate the integration."
     },
     "absence_report_failed": {
       "message": "Could not report absence: {error}"

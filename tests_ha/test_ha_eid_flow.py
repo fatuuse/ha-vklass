@@ -170,8 +170,10 @@ async def test_bankid_shows_the_qr_page_and_the_autostart_link(
         assert result["type"] is FlowResultType.SHOW_PROGRESS
         placeholders = result["description_placeholders"]
         assert placeholders["qr_url"].startswith("/api/vklass_guardian/bankid/")
-        # No bankid:// link: Home Assistant's markdown turns it into a link to the dashboard
-        assert "autostart_url" not in placeholders
+        # The https link: Home Assistant's markdown keeps it as a link (bankid:/// does not work there)
+        assert placeholders["autostart_url"].startswith(
+            "https://app.bankid.com/?autostarttoken="
+        )
         await hass.async_block_till_done()
         result = await hass.config_entries.flow.async_configure(result["flow_id"])
         assert result["step_id"] == "settings"

@@ -135,6 +135,8 @@ OPTION_CALENDAR_CATEGORIES: Final = "calendar_categories"
 DATA_USERNAME: Final = "username"
 DATA_PASSWORD: Final = "password"
 DATA_COOKIE: Final = "cookie"
+# The session cookie of a password entry, kept so a restart does not sign in again
+DATA_SESSION: Final = "session"
 CONF_AUTH_METHOD: Final = "auth_method"
 
 AUTH_PASSWORD: Final = "password"

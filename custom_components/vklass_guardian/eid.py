@@ -114,10 +114,14 @@ class EidPending:
 
     @property
     def autostart_url(self) -> str | None:
-        """Opens the BankID app on the same device; None for Freja eID."""
+        """Opens the BankID app on the same device; None for Freja eID.
+
+        The https link is the one BankID documents for relying parties. Home Assistant keeps it
+        as a normal link in its markdown, unlike the bankid:/// scheme.
+        """
         if self.autostart_token is None:
             return None
-        return f"bankid:///?autostarttoken={self.autostart_token}&redirect=null"
+        return f"https://app.bankid.com/?autostarttoken={self.autostart_token}&redirect=null"
 
 
 @dataclass(frozen=True, slots=True)

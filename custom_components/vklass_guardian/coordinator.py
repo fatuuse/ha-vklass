@@ -48,11 +48,14 @@ from .const import (
     CALENDAR_DAYS,
     CALENDAR_RANGE_CACHE_TTL,
     CARE_ISSUE_AFTER,
+    CONF_AUTH_METHOD,
     CONTACT_CONFIRM_URL,
+    COOKIE_AUTH_METHODS,
     DATA_CARE_FAILING_SINCE,
     DATA_COOKIE,
     DATA_KNOWN_CHILDREN,
     DATA_SCHOOL_IDS,
+    DATA_SESSION,
     DOMAIN,
     FAILED_REFRESH_RETRY,
     FULL_REFRESH_HOURS,
@@ -219,13 +222,20 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         )
         # Both are created during the entry's setup, so Home Assistant detaches them when the
         # entry unloads (and when it stops). Closing them here is not allowed.
-        self.client = client_for_data(
-            session,
-            entry.data,
-            on_cookie_update=self._on_cookie_update,
-            executor=hass.async_add_executor_job,
-            file_session=file_session,
-        )
+        try:
+            self.client = client_for_data(
+                session,
+                entry.data,
+                on_cookie_update=self._on_cookie_update,
+                executor=hass.async_add_executor_job,
+                file_session=file_session,
+            )
+        except VklassAuthError as err:
+            # A cookie entry without its cookie: asked to sign in again, not a traceback
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN,
+                translation_key="cookie_missing",
+            ) from err
         # Attachments are downloaded on demand into Home Assistant's cache folder
         self.attachments = VklassAttachments(
             hass,
@@ -360,15 +370,23 @@ class VklassCoordinator(DataUpdateCoordinator[VklassData]):
         await self.async_request_refresh()
 
     def _on_cookie_update(self, cookie: str) -> None:
-        """Called directly from the event loop when Vklass rotates the session cookie."""
-        self._save_cookie(cookie)
+        """Called directly from the event loop when Vklass gives a new session cookie.
+
+        A cookie entry keeps it as its login. A password entry keeps it as its session.
+        """
+        key = (
+            DATA_COOKIE
+            if self.config_entry.data.get(CONF_AUTH_METHOD) in COOKIE_AUTH_METHODS
+            else DATA_SESSION
+        )
+        self._save_cookie(key, cookie)
 
     @callback
-    def _save_cookie(self, cookie: str) -> None:
-        if self.config_entry.data.get(DATA_COOKIE) == cookie:
+    def _save_cookie(self, key: str, cookie: str) -> None:
+        if self.config_entry.data.get(key) == cookie:
             return
         self.hass.config_entries.async_update_entry(
-            self.config_entry, data={**self.config_entry.data, DATA_COOKIE: cookie}
+            self.config_entry, data={**self.config_entry.data, key: cookie}
         )
 
     def _log_source_failure(
