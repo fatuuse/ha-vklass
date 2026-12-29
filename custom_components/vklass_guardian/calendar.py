@@ -6,7 +6,7 @@ from datetime import datetime, time, timedelta
 
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
@@ -103,7 +103,7 @@ class VklassChildCalendar(VklassChildEntity, CalendarEntity):
             )
         except (VklassAuthError, VklassConnectionError) as err:
             # Shown in the calendar view, instead of an error in the log
-            raise HomeAssistantError(
+            raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="calendar_failed"
             ) from err
         return [
