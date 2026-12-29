@@ -25,7 +25,7 @@ async def test_calendar_view_shows_an_error_when_vklass_cannot_be_reached(
     fake_client: FakeVklassClient,
     loaded_entry: MockConfigEntry,
 ) -> None:
-    """A range outside the last refresh is fetched; a failure is a 400 with a message."""
+    """A range outside the last refresh is fetched; a failure is a 500 with a message, not a traceback."""
     entity_id = next(
         e.entity_id
         for e in er.async_entries_for_config_entry(
@@ -45,8 +45,10 @@ async def test_calendar_view_shows_an_error_when_vklass_cannot_be_reached(
         f"/api/calendars/{entity_id}",
         params={"start": start.isoformat(), "end": end.isoformat()},
     )
-    # Before the fix: 500 and a traceback in the log
-    assert resp.status == 400
+    # Home Assistant's calendar view answers any HomeAssistantError with 500
+    # and "Error reading events: ..."; ServiceValidationError is a subclass.
+    assert resp.status == 500
+    assert "Could not fetch the calendar from Vklass" in await resp.text()
 
 
 async def test_device_removal_while_the_entry_is_not_loaded(
