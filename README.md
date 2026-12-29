@@ -4,10 +4,11 @@
 
 <!-- Home Assistant Minimum Version -->
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2025.2+-blue?logo=home-assistant)](https://www.home-assistant.io/)
-[![Release](https://img.shields.io/github/v/release/fatuuse/ha-vklass)](https://github.com/fatuuse/ha-vklass/releases)
+[![Release](https://img.shields.io/github/v/release/fatuuse/ha-vklass_guardian)](https://github.com/fatuuse/ha-vklass_guardian/releases)
 [![HACS](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
-[![Tester och kontroller](https://img.shields.io/github/check-runs/fatuuse/ha-vklass/main?label=tester)](https://github.com/fatuuse/ha-vklass/actions)
-[![Installationer](https://img.shields.io/badge/dynamic/json?label=installationer&query=%24.vklass.total&url=https%3A%2F%2Fanalytics.home-assistant.io%2Fcustom_integrations.json)](https://analytics.home-assistant.io/custom_integrations.json)
+[![Vklass drift](https://img.shields.io/website?url=https%3A%2F%2Fsupport.vklass.se%2Fdriftinformation%2F&label=Vklass%20drift)](https://support.vklass.se/driftinformation/)
+[![Tester och kontroller](https://img.shields.io/github/check-runs/fatuuse/ha-vklass_guardian/main?label=tester)](https://github.com/fatuuse/ha-vklass_guardian/actions)
+[![Installationer](https://img.shields.io/badge/dynamic/json?label=installationer&query=%24.vklass_guardian.total&url=https%3A%2F%2Fanalytics.home-assistant.io%2Fcustom_integrations.json)](https://analytics.home-assistant.io/custom_integrations.json)
 
 En inofficiell anpassad integration för [Vklass](https://www.vklass.se), den svenska skolplattformen.
 Den läser information från ditt vårdnadshavarkonto och skapar sensorer per barn i Home Assistant.
@@ -24,23 +25,25 @@ Frånvaro kan anmälas för idag med en knapp, som är inaktiverad som standard.
 
 ### HACS (anpassad databas)
 
+[![Lägg till i HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=fatuuse&repository=ha-vklass_guardian&category=integration)
+
+Eller för hand:
+
 1. Öppna menyn i HACS och välj **Anpassade databaser** (Custom repositories).
 2. Lägg till databasens URL och välj kategorin **Integration**.
 3. Installera **Vklass** och starta om Home Assistant.
-[![Lägg till integrationen](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=vklass)
-
 
 ### Manuellt
 
-Kopiera `custom_components/vklass` till mappen `config/custom_components/` i Home Assistant och starta om.
+Kopiera `custom_components/vklass_guardian` till mappen `config/custom_components/` i Home Assistant och starta om.
 
 ## Inställning
 
 Inställningarna nedan visas vid installationen och kan ändras senare under **Konfigurera**.
-[![Lägg till i HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=fatuuse&repository=ha-vklass&category=integration)
-
 
 ### Välj organisation och inloggning
+
+[![Lägg till integrationen](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=vklass_guardian)
 
 1. Gå till **Inställningar → Enheter och tjänster → Lägg till integration** och sök efter **Vklass**.
 2. Välj din kommun eller huvudman i listan, samma lista som på Vklass inloggningssida. Därefter visas
@@ -66,6 +69,8 @@ Barnen hittas på Vklass välkomstsida. Ett barn som nämns där men saknar kort
 
 Organisationerna i rullistan på Vklass inloggningssida finns listade i [ORGANISATIONS.md](ORGANISATIONS.md).
 
+Enheten **Vklass** har en länk till Vklass [driftinformation](https://support.vklass.se/driftinformation/), om störningar och planerat underhåll.
+
 ## Uppdateringsschema
 
 - **Full uppdatering:** kl. 07:00 och 17:00, samt när Home Assistant startar. Betyg och kurser hämtas bara på fredagar kl. 07 (och efter en omstart).
@@ -90,6 +95,24 @@ När en entitet skapas första gången är den inaktiverad om den inte kan ha da
 närvaro och omsorgstider för ett barn utan omsorg. Aktivera dem i Home Assistant om du behöver dem. Reglerna gäller bara nya
 entiteter, så befintliga entiteter behåller sitt tillstånd.
 
+## Närvaro i skolan (device tracker)
+
+Varje barn har en device tracker, **I skolan**, som är **inaktiverad som standard**. Den visar barnet i
+skolan när välkomstsidan visar barnet som incheckat i dag, och annars okänt.
+
+Välj skolans zon bredvid barnets skol-id under **Konfigurera**. Trackern placeras då mitt i zonen, så
+att zonens namn och kartan visas. Utan zon visar den texten `Skolan`.
+
+Lägg till den bland barnets device trackers i en person (**Inställningar → Personer**). Personen visar
+då skolan medan barnet är incheckat. När barnet checkas ut blir trackern okänd, och personen tar
+sin plats från de andra trackerna, till exempel barnets telefon.
+
+- Den fungerar bara för barn som checkas in och ut i Vklass, oftast förskola och fritids.
+- Närvaron läses var 15:e minut kl. 07:00–08:30 och 15:30–17:00 på vardagar, och vid den fulla
+  uppdateringen kl. 07 och 17. Hämtas barnet kl. 13 syns det först kl. 15:30.
+- Trackern anger sig som GPS utan koordinater, eftersom en person bara tar en annan plats än
+  hemma eller borta från en GPS-tracker.
+
 ## Anmäla frånvaro
 
 Varje barn har en knapp, **Anmäl frånvaro Vklass**. När du trycker på den anmäls frånvaro från aktuell
@@ -104,7 +127,7 @@ tid till 23:59 samma dag.
 
 ## Ändra omsorgstider (åtgärd)
 
-Åtgärden `vklass.set_care_day` sparar omsorgstiderna för ett barn och en dag, på samma sätt som när du
+Åtgärden `vklass_guardian.set_care_day` sparar omsorgstiderna för ett barn och en dag, på samma sätt som när du
 ändrar omsorgsschemat i Vklass. Bara administratörer kan köra den från gränssnittet. Automationer och skript kan också köra den.
 
 | Fält | Krävs | Beskrivning |
@@ -117,7 +140,7 @@ tid till 23:59 samma dag.
 | `message` | nej | Ett meddelande till personalen. Det skickas till skolan. |
 
 ```yaml
-action: vklass.set_care_day
+action: vklass_guardian.set_care_day
 data:
   student_id: 111111
   school_id: 9001
@@ -166,10 +189,10 @@ Bilagor till nyheter och kommande uppgifter finns i mediabläddraren under **Vkl
 
 Nyhetssensorns attribut och händelserna `new_article` och `new_assignment` har varje bilagas `media_content_id`. Nya uppgifters sidor läses för bilagor och bedömningstyp, högst 5 per uppdatering och varje sida en gång.
 
-För en notis ger `vklass.get_attachment_url` en signerad länk som fungerar utan inloggning, i det antal minuter du väljer (högst en vecka, och tills Home Assistant startas om). Länken skapas när den efterfrågas och sparas aldrig i något tillstånd eller attribut:
+För en notis ger `vklass_guardian.get_attachment_url` en signerad länk som fungerar utan inloggning, i det antal minuter du väljer (högst en vecka, och tills Home Assistant startas om). Länken skapas när den efterfrågas och sparas aldrig i något tillstånd eller attribut:
 
 ```yaml
-  - action: vklass.get_attachment_url
+  - action: vklass_guardian.get_attachment_url
     data:
       media_content_id: "{{ trigger.to_state.attributes.attachments[0].media_content_id }}"
       expires: 120
@@ -206,7 +229,7 @@ actions:
 
 ## Hela texten i en nyhet eller uppgift (åtgärder)
 
-`vklass.get_article` ger en nyhetsartikel med hela texten och bilagorna, och `vklass.get_assignment` en uppgift med hela beskrivningen. Ange id från händelsen `new_article` eller `new_assignment`. Texten returneras bara och sparas aldrig i något tillstånd eller attribut. En artikel äldre än nyhetsdagarna hämtas från Vklass nyhetssida. En uppgift utanför den hämtade kalendern läses från sin egen sida, som saknar titel, datum och beskrivning.
+`vklass_guardian.get_article` ger en nyhetsartikel med hela texten och bilagorna, och `vklass_guardian.get_assignment` en uppgift med hela beskrivningen. Ange id från händelsen `new_article` eller `new_assignment`. Texten returneras bara och sparas aldrig i något tillstånd eller attribut. En artikel äldre än nyhetsdagarna hämtas från Vklass nyhetssida. En uppgift utanför den hämtade kalendern läses från sin egen sida, som saknar titel, datum och beskrivning.
 
 ```yaml
 triggers:
@@ -216,7 +239,7 @@ triggers:
 conditions:
   - "{{ trigger.to_state.attributes.event_type == 'new_article' }}"
 actions:
-  - action: vklass.get_article
+  - action: vklass_guardian.get_article
     data:
       id: "{{ trigger.to_state.attributes.id }}"
     response_variable: article
@@ -242,7 +265,7 @@ Se även `examples/automation_news_to_calendar.yaml` för AI-förslag på kalend
 ## Ta bort integrationen
 
 1. Gå till **Inställningar → Enheter och tjänster**, öppna **Vklass** och välj **Ta bort** i menyn.
-2. Om du installerade med HACS tar du bort den där också. Annars raderar du `custom_components/vklass`.
+2. Om du installerade med HACS tar du bort den där också. Annars raderar du `custom_components/vklass_guardian`.
 3. Starta om Home Assistant.
 
 Den sparade inloggningen tas bort med integrationen. Om du använde en sessionscookie kan du också
@@ -265,7 +288,7 @@ logga ut från Vklass i webbläsaren för att avsluta den sessionen.
 
 1. Home Assistant-versionen och integrationens version (se manifestet).
 2. Vad du förväntade dig och vad som hände.
-3. De relevanta loggraderna (sök efter `vklass`), med namn och id:n borttagna.
+3. De relevanta loggraderna (sök efter `vklass_guardian`), med namn och id:n borttagna.
 4. Diagnostikfilen, nedladdad från integrationens sida.
 
 ## Ansvarsfriskrivning

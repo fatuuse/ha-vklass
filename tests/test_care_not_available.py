@@ -16,7 +16,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PKG = "vklass_under_test"
 if PKG not in sys.modules:
     _pkg = types.ModuleType(PKG)
-    _pkg.__path__ = [str(ROOT / "custom_components" / "vklass")]
+    _pkg.__path__ = [str(ROOT / "custom_components" / "vklass_guardian")]
     sys.modules[PKG] = _pkg
 api = importlib.import_module(f"{PKG}.api")
 

@@ -12,7 +12,7 @@ import types
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PKG = "vklass_under_test_login_logging"
 _pkg = types.ModuleType(PKG)
-_pkg.__path__ = [str(ROOT / "custom_components" / "vklass")]
+_pkg.__path__ = [str(ROOT / "custom_components" / "vklass_guardian")]
 sys.modules[PKG] = _pkg
 
 api = importlib.import_module(f"{PKG}.api")
@@ -81,3 +81,42 @@ async def test_cookie_session_logs_that_no_sign_in_is_needed():
 
 if __name__ == "__main__":
     run_tests(globals())
+
+
+async def test_cookies_aiohttp_drops_are_sent_back_on_sign_in() -> None:
+    """A cookie set on the login page must reach the sign-in, also when aiohttp drops it."""
+
+    class CookieSettingSession(RejectingSession):
+        def respond(self, method, url, **kw):
+            resp = super().respond(method, url, **kw)
+            if method == "GET":
+                resp.headers["Set-Cookie"] = "bbn_client_id=a:b/c; path=/; secure"
+            return resp
+
+    session = CookieSettingSession()
+    client = api.VklassClient(session, "test-user-cookie", SECRET_PASSWORD, paced=False)
+    try:
+        await client.login()
+    except api.VklassAuthError:
+        pass
+    assert session.cookie_jar.filter_cookies(None)["bbn_client_id"].value == "a:b/c"
+
+
+async def test_a_setup_check_does_not_make_the_entry_wait() -> None:
+    """The setup checks the password, then the entry signs in: that must not wait minutes."""
+
+    class AcceptingSession(FakeSession):
+        def respond(self, method, url, **kw):
+            if method == "GET":
+                return FakeResp(
+                    status=200,
+                    text='<input name="__RequestVerificationToken" type="hidden" value="T" />',
+                )
+            return FakeResp(status=302, headers={"Location": "/"})
+
+    await api.VklassClient(
+        AcceptingSession(), "test-user-setup", "pw", paced=False
+    ).login()
+    entry_session = AcceptingSession()
+    await api.VklassClient(entry_session, "test-user-setup", "pw").login()
+    assert any(c["method"] == "POST" for c in entry_session.calls)

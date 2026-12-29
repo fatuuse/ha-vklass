@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 import pytest
 
-# The repository root, so Home Assistant finds custom_components/vklass
+# The repository root, so Home Assistant finds custom_components/vklass_guardian
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 pytest_plugins = "pytest_homeassistant_custom_component"
@@ -24,15 +24,15 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.vklass.api import VklassNotAvailableError
-from custom_components.vklass.const import (
+from custom_components.vklass_guardian.api import VklassNotAvailableError
+from custom_components.vklass_guardian.const import (
     AUTH_PASSWORD,
     CONF_AUTH_METHOD,
     DATA_PASSWORD,
     DATA_USERNAME,
     DOMAIN,
 )
-from custom_components.vklass.eid import LoginMethod, Organisation
+from custom_components.vklass_guardian.eid import LoginMethod, Organisation
 
 STUDENT_A = 900001
 STUDENT_B = 900002
@@ -49,11 +49,11 @@ def vklass_login_page() -> Generator[None]:
     """The organisation list and login methods from auth.vklass.se, without the network."""
     with (
         patch(
-            "custom_components.vklass.config_flow.eid.fetch_organisations",
+            "custom_components.vklass_guardian.config_flow.eid.fetch_organisations",
             return_value=[Organisation(211, "Testkommun")],
         ),
         patch(
-            "custom_components.vklass.config_flow.eid.fetch_login_methods",
+            "custom_components.vklass_guardian.config_flow.eid.fetch_login_methods",
             return_value={
                 LoginMethod.PASSWORD,
                 LoginMethod.BANKID,
@@ -235,7 +235,7 @@ async def loaded_entry(
 def fake_client() -> Generator[FakeVklassClient]:
     client = FakeVklassClient()
     with patch(
-        "custom_components.vklass.coordinator.client_for_data",
+        "custom_components.vklass_guardian.coordinator.client_for_data",
         return_value=client,
     ):
         yield client

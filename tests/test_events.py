@@ -12,7 +12,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PKG = "vklass_under_test"
 if PKG not in sys.modules:
     _pkg = types.ModuleType(PKG)
-    _pkg.__path__ = [str(ROOT / "custom_components" / "vklass")]
+    _pkg.__path__ = [str(ROOT / "custom_components" / "vklass_guardian")]
     sys.modules[PKG] = _pkg
 events = importlib.import_module(f"{PKG}.events")
 models = importlib.import_module(f"{PKG}.models")
@@ -28,6 +28,9 @@ def _data(children: dict[str, Any], news: list[dict[str, Any]] | None = None) ->
 
 
 def _child(**fields: Any) -> Any:
+    # Grades and courses read, unless a test says otherwise
+    fields.setdefault("grades_read", True)
+    fields.setdefault("courses_read", True)
     return models.ChildData(id=111111, name="Alex", **fields)
 
 
@@ -280,7 +283,7 @@ def test_new_article_lists_attachments_as_media_sources() -> None:
     (event,) = events.diff(before, after)
     assert event.data["attachments"] == [
         {
-            "media_content_id": "media-source://vklass/entry1/ded21ca3-709f-42f7-9373-6c5dc15ad576.pdf",
+            "media_content_id": "media-source://vklass_guardian/entry1/ded21ca3-709f-42f7-9373-6c5dc15ad576.pdf",
             "media_content_type": "application/pdf",
             "metadata": {"title": "Letter.pdf"},
         }
@@ -363,3 +366,30 @@ def test_leave_application_decision_gives_an_event() -> None:
         )
         == []
     )
+
+
+def test_grades_that_could_not_be_read_are_not_all_new_when_they_come_back() -> None:
+    """A failed fetch gives no grades; the next good one must not announce every grade."""
+    grades = {"Subject A": "C", "Subject B": "A"}
+    good = _data({"1": _child(grade_term="HT 26", grades_current=grades)})
+    failed = _data({"1": _child(grades_read=False, courses_read=False)})
+    assert _diff(good, failed) == []
+    assert _diff(failed, good) == []
+
+
+def test_absences_that_could_not_be_read_are_not_all_new_when_they_come_back() -> None:
+    report = {"id": 1, "start": "2026-12-14T08:00:00", "end": "2026-12-14T23:59:00"}
+    good = _data({"1": _child(absence_reports=[report])})
+    failed = _data({"1": _child(absence_reports=None)})
+    assert _diff(failed, good) == []
+    later = _data(
+        {
+            "1": _child(
+                absence_reports=[
+                    report,
+                    {**report, "id": 2, "start": "2026-12-15T08:00:00"},
+                ]
+            )
+        }
+    )
+    assert [e.type for e in _diff(good, later)] == ["absence_reported"]

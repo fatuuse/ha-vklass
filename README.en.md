@@ -2,7 +2,13 @@
 
 [Svenska](README.md)
 
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/fatuuse/ha-vklass/badge)](https://scorecard.dev/viewer/?uri=github.com/fatuuse/ha-vklass)
+<!-- Home Assistant Minimum Version -->
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2025.2+-blue?logo=home-assistant)](https://www.home-assistant.io/)
+[![Release](https://img.shields.io/github/v/release/fatuuse/ha-vklass_guardian)](https://github.com/fatuuse/ha-vklass_guardian/releases)
+[![HACS](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
+[![Vklass status](https://img.shields.io/website?url=https%3A%2F%2Fsupport.vklass.se%2Fdriftinformation%2F&label=Vklass%20status)](https://support.vklass.se/driftinformation/)
+[![Tests and checks](https://img.shields.io/github/check-runs/fatuuse/ha-vklass_guardian/main?label=tests)](https://github.com/fatuuse/ha-vklass_guardian/actions)
+[![Installations](https://img.shields.io/badge/dynamic/json?label=installations&query=%24.vklass_guardian.total&url=https%3A%2F%2Fanalytics.home-assistant.io%2Fcustom_integrations.json)](https://analytics.home-assistant.io/custom_integrations.json)
 
 An unofficial custom integration for [Vklass](https://www.vklass.se), the Swedish school platform.
 It reads information from your parent account and creates sensors per child in Home Assistant.
@@ -19,19 +25,25 @@ Absences can be reported for today with a button, which is disabled by default.
 
 ### HACS (custom repository)
 
+[![Add Repository to HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=fatuuse&repository=ha-vklass_guardian&category=integration)
+
+Or by hand:
+
 1. In HACS, open the menu and choose **Custom repositories**.
 2. Add the repository URL and select category **Integration**.
 3. Install **Vklass** and restart Home Assistant.
 
 ### Manual
 
-Copy `custom_components/vklass` into your Home Assistant `config/custom_components/` folder and restart.
+Copy `custom_components/vklass_guardian` into your Home Assistant `config/custom_components/` folder and restart.
 
 ## Setup
 
 The settings below are shown during setup, and can be changed later under **Configure**.
 
 ### Choose organisation and login
+
+[![Add Integration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=vklass_guardian)
 
 1. Go to **Settings → Devices & services → Add integration** and search for **Vklass**.
 2. Choose your municipality or school organiser from the list, the same list as on the Vklass login
@@ -60,6 +72,8 @@ gets the placeholder name `Student <id>` until its card can be read.
 
 The organisations in the drop-down list on the Vklass login page are listed in [ORGANISATIONS.md](ORGANISATIONS.md).
 
+The **Vklass** device links to Vklass' [status page](https://support.vklass.se/driftinformation/) about outages and planned maintenance.
+
 ## Refresh schedule
 
 - **Full refresh:** at 07:00 and 17:00, and when Home Assistant starts. Grades and courses are fetched only on Fridays at 07:00 (and after a restart).
@@ -84,6 +98,25 @@ When an entity is first created, it is disabled if it cannot have data for that 
 attendance and care times for a child without care. Enable them in Home Assistant if you need them. The rules only apply to new
 entities, so existing entities keep their state.
 
+## At school (device tracker)
+
+Each child has a device tracker, **At school**, which is **disabled by default**. It shows the child at
+school while the welcome page shows the child as checked in today, and unknown otherwise.
+
+Choose the school's zone next to the child's school id under **Configure**. The tracker is then placed
+at the zone's centre, so the zone's name and the map show. Without a zone it shows the text `School`.
+
+Add it to the child's device trackers in a person (**Settings → People**). The person then shows
+the school while the child is checked in. When the child is checked out the tracker becomes unknown,
+and the person takes its location from the other trackers, such as the child's phone.
+
+- It only works for children who are checked in and out in Vklass, usually preschool and
+  after-school care.
+- Attendance is read every 15 minutes at 07:00–08:30 and 15:30–17:00 on weekdays, and at the full
+  refresh at 07 and 17. A child picked up at 13:00 shows from 15:30.
+- The tracker reports itself as GPS without coordinates, because a person only takes a location
+  other than home or away from a GPS tracker.
+
 ## Reporting an absence
 
 Each child has a button, **Report absence today**. Pressing it reports an absence from the current
@@ -98,7 +131,7 @@ time until 23:59 the same day.
 
 ## Changing care times (action)
 
-The action `vklass.set_care_day` saves the care times for one child and one day, the same as editing
+The action `vklass_guardian.set_care_day` saves the care times for one child and one day, the same as editing
 the care schedule in Vklass. Only administrators can run it from the UI. Automations and scripts can run it too.
 
 | Field | Required | Description |
@@ -111,7 +144,7 @@ the care schedule in Vklass. Only administrators can run it from the UI. Automat
 | `message` | no | A message to the staff. It is sent to the school. |
 
 ```yaml
-action: vklass.set_care_day
+action: vklass_guardian.set_care_day
 data:
   student_id: 111111
   school_id: 9001
@@ -160,10 +193,10 @@ Attachments of the news and of upcoming assignments are in the media browser und
 
 The news sensor's attributes and the `new_article` and `new_assignment` events carry each attachment's `media_content_id`. The pages of new assignments are read for their attachments and assessment type, at most 5 per refresh and each one once.
 
-For a notification, `vklass.get_attachment_url` returns a signed link that works without signing in, for the minutes you choose (at most a week, and until Home Assistant restarts). The link is made when asked for and never stored in a state or attribute:
+For a notification, `vklass_guardian.get_attachment_url` returns a signed link that works without signing in, for the minutes you choose (at most a week, and until Home Assistant restarts). The link is made when asked for and never stored in a state or attribute:
 
 ```yaml
-  - action: vklass.get_attachment_url
+  - action: vklass_guardian.get_attachment_url
     data:
       media_content_id: "{{ trigger.to_state.attributes.attachments[0].media_content_id }}"
       expires: 120
@@ -200,7 +233,7 @@ actions:
 
 ## Full text of an article or assignment (actions)
 
-`vklass.get_article` returns a news article with its full text and attachments, and `vklass.get_assignment` an assignment with its full description. Give the id from the `new_article` or `new_assignment` event. The text is only returned, never stored in a state or attribute. An article older than the news days is fetched from the Vklass news page. An assignment outside the fetched calendar is read from its own page, which has no title, date or description.
+`vklass_guardian.get_article` returns a news article with its full text and attachments, and `vklass_guardian.get_assignment` an assignment with its full description. Give the id from the `new_article` or `new_assignment` event. The text is only returned, never stored in a state or attribute. An article older than the news days is fetched from the Vklass news page. An assignment outside the fetched calendar is read from its own page, which has no title, date or description.
 
 ```yaml
 triggers:
@@ -210,7 +243,7 @@ triggers:
 conditions:
   - "{{ trigger.to_state.attributes.event_type == 'new_article' }}"
 actions:
-  - action: vklass.get_article
+  - action: vklass_guardian.get_article
     data:
       id: "{{ trigger.to_state.attributes.id }}"
     response_variable: article
@@ -236,7 +269,7 @@ See also `examples/automation_news_to_calendar.yaml` for AI proposals of calenda
 ## Removing the integration
 
 1. Go to **Settings → Devices & services**, open **Vklass** and choose **Delete** in the menu.
-2. If you installed it with HACS, remove it in HACS too. Otherwise delete `custom_components/vklass`.
+2. If you installed it with HACS, remove it in HACS too. Otherwise delete `custom_components/vklass_guardian`.
 3. Restart Home Assistant.
 
 The stored login is deleted with the integration. If you used a session cookie, you can also log out
@@ -259,7 +292,7 @@ Open an issue with:
 
 1. The Home Assistant version and the integration version (see the manifest).
 2. What you expected and what happened.
-3. The relevant log lines (search for `vklass`), with names and ids removed.
+3. The relevant log lines (search for `vklass_guardian`), with names and ids removed.
 4. The diagnostics file, downloaded from the integration's page.
 
 ## Disclaimer

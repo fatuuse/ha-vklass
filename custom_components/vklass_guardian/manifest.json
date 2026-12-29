@@ -1,0 +1,23 @@
+{
+  "domain": "vklass_guardian",
+  "name": "Vklass",
+  "after_dependencies": [
+    "http",
+    "media_source"
+  ],
+  "categories": [
+    "productivity_information.calendars_todos",
+    "local_services"
+  ],
+  "codeowners": [
+    "@fatuuse"
+  ],
+  "config_flow": true,
+  "documentation": "https://github.com/fatuuse/ha-vklass_guardian",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/fatuuse/ha-vklass_guardian/issues",
+  "requirements": [
+    "beautifulsoup4>=4.12"
+  ],
+  "version": "1.2.0"
+}

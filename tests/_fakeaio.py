@@ -98,7 +98,7 @@ class FakeCookieJar:
         if host is None and url is not None:
             host = urlparse(str(getattr(url, "u", url))).hostname
         return {
-            name: SimpleNamespace(value=value)
+            name: SimpleNamespace(value=value, coded_value=value)
             for name, value in self._cookies.items()
             if host is None or self.host_only.get(name, host) == host
         }

@@ -1,5 +1,5 @@
 [project]
-name = "vklass"
+name = "vklass_guardian"
 version = "0.0.0"
 requires-python = ">=3.13"
 
@@ -10,6 +10,7 @@ test = [
     "mypy",
     "pytest",
     "pytest-asyncio",
+    "pytest-cov",
     "aiohttp",
 ]
 # Tests in a real Home Assistant. Pulls in Home Assistant itself, so it is a separate group.
@@ -25,7 +26,7 @@ target-version = "py313"
 [tool.ruff.lint.per-file-ignores]
 # Vklass publishes school times as local wall-clock time without a zone, so the
 # integration deliberately works with naive local datetimes (see summaries.py).
-"custom_components/vklass/*.py" = ["DTZ005", "DTZ007"]
+"custom_components/vklass_guardian/*.py" = ["DTZ005", "DTZ007"]
 "tests/*.py" = ["DTZ001", "DTZ011"]
 "tests_ha/*.py" = ["DTZ001", "DTZ011"]
 

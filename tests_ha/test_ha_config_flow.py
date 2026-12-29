@@ -12,12 +12,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.vklass.api import (
+from custom_components.vklass_guardian.api import (
     VklassAuthError,
     VklassConnectionError,
     VklassNoChildrenError,
 )
-from custom_components.vklass.const import (
+from custom_components.vklass_guardian.const import (
     AUTH_COOKIE,
     AUTH_PASSWORD,
     CONF_AUTH_METHOD,
@@ -41,7 +41,9 @@ CHILDREN: dict[str, dict[str, Any]] = {
         "food": {},
     }
 }
-CHILDREN_FOR_PASSWORD = "custom_components.vklass.config_flow._children_for_password"
+CHILDREN_FOR_PASSWORD = (
+    "custom_components.vklass_guardian.config_flow._children_for_password"
+)
 
 
 async def _choose_organisation(
@@ -112,8 +114,10 @@ async def test_connection_error_shows_an_error(hass: HomeAssistant) -> None:
     assert result["errors"] == {"base": "cannot_connect"}
 
 
-CHILDREN_FOR_COOKIE = "custom_components.vklass.config_flow._children_for_cookie"
-VALIDATE_PASSWORD = "custom_components.vklass.config_flow._validate_password"
+CHILDREN_FOR_COOKIE = (
+    "custom_components.vklass_guardian.config_flow._children_for_cookie"
+)
+VALIDATE_PASSWORD = "custom_components.vklass_guardian.config_flow._validate_password"
 
 
 async def _start_cookie_flow(hass: HomeAssistant) -> dict[str, Any]:

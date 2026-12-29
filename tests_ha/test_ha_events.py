@@ -10,7 +10,9 @@ from .conftest import STUDENT_A, FakeVklassClient, today
 
 
 def _event_entity(hass: HomeAssistant, entry: MockConfigEntry, unique_id: str) -> str:
-    entity_id = er.async_get(hass).async_get_entity_id("event", "vklass", unique_id)
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "event", "vklass_guardian", unique_id
+    )
     assert entity_id is not None, unique_id
     return entity_id
 
@@ -58,3 +60,28 @@ async def test_events_fire_on_changes_not_at_start(
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     assert hass.states.get(child).state == fired_at
+
+
+async def test_each_event_of_one_refresh_reaches_automations(
+    hass: HomeAssistant, fake_client: FakeVklassClient, loaded_entry: MockConfigEntry
+) -> None:
+    """Checking in gives attendance_changed and checked_in in the same refresh: both are seen."""
+    from homeassistant.core import Event, EventStateChangedData, callback
+    from homeassistant.helpers.event import async_track_state_change_event
+
+    entry = loaded_entry
+    child = _event_entity(hass, entry, f"{entry.entry_id}_{STUDENT_A}_events")
+    seen: list[str] = []
+
+    @callback
+    def _record(event: Event[EventStateChangedData]) -> None:
+        new_state = event.data["new_state"]
+        if new_state is not None and "event_type" in new_state.attributes:
+            seen.append(new_state.attributes["event_type"])
+
+    unsub = async_track_state_change_event(hass, [child], _record)
+    fake_client.children[str(STUDENT_A)]["check"] = "Incheckad (08:12)"
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    unsub()
+    assert seen == ["attendance_changed", "checked_in"]

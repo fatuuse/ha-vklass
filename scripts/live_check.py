@@ -19,12 +19,12 @@ import aiohttp
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 # Load the integration's own modules without Home Assistant
 _pkg = types.ModuleType("vklass_live")
-_pkg.__path__ = [str(ROOT / "custom_components" / "vklass")]
+_pkg.__path__ = [str(ROOT / "custom_components" / "vklass_guardian")]
 sys.modules["vklass_live"] = _pkg
 const = importlib.import_module("vklass_live.const")
 pages = importlib.import_module("vklass_live.pages")
 
-USER_AGENT = "ha-vklass live check (github.com/fatuuse/ha-vklass)"
+USER_AGENT = "ha-vklass live check (github.com/fatuuse/ha-vklass_guardian)"
 TIMEOUT = aiohttp.ClientTimeout(total=30)
 
 

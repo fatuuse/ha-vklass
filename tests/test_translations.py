@@ -7,7 +7,7 @@ import pathlib
 import re
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-INTEGRATION = ROOT / "custom_components" / "vklass"
+INTEGRATION = ROOT / "custom_components" / "vklass_guardian"
 LANGUAGES = ["en", "sv"]
 
 
