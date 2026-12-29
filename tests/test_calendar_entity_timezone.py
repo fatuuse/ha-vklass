@@ -10,7 +10,7 @@ import pathlib
 CALENDAR_PY = (
     pathlib.Path(__file__).resolve().parents[1]
     / "custom_components"
-    / "vklass"
+    / "vklass_guardian"
     / "calendar.py"
 ).read_text()
 

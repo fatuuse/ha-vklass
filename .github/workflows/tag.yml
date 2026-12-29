@@ -11,20 +11,23 @@ on:
       - "custom_components/*/manifest.json"
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   tag:
     name: Tag from manifest version
     runs-on: ubuntu-latest
+    permissions:
+      # Push the new tag
+      contents: write
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       created: ${{ steps.create.outputs.created }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Read version from manifest
@@ -58,6 +61,8 @@ jobs:
         id: create
         env:
           TAG: ${{ steps.version.outputs.tag }}
+          # The checkout keeps no credentials: the token is given to this push only
+          GH_TOKEN: ${{ github.token }}
         run: |
           if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
             echo "Tag $TAG already exists, nothing to do."
@@ -67,7 +72,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "$TAG" -m "Release $TAG"
-          git push origin "refs/tags/$TAG"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/$TAG"
           echo "Created tag $TAG"
           echo "created=true" >> "$GITHUB_OUTPUT"
 

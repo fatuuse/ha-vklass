@@ -13,33 +13,35 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.vklass.const import (
+from custom_components.vklass_guardian.config_flow import same_account
+from custom_components.vklass_guardian.const import (
     AUTH_BANKID,
+    AUTH_COOKIE,
     AUTH_FREJA,
     CONF_AUTH_METHOD,
     DATA_COOKIE,
     DATA_ORGANISATION_ID,
     DOMAIN,
 )
-from custom_components.vklass.eid import (
-    EidError,
+from custom_components.vklass_guardian.eid import (
     EidHttpError,
     EidPending,
+    EidRefusedError,
     EidStatus,
 )
 
 from .test_ha_config_flow import CHILDREN, CHILDREN_FOR_COOKIE
 
-EID_LOGIN = "custom_components.vklass.config_flow.eid.EidLogin"
+EID_LOGIN = "custom_components.vklass_guardian.config_flow.eid.EidLogin"
 
 
 @pytest.fixture(autouse=True)
 def no_eid_waiting() -> Generator[None]:
     """The login page's waits, without waiting."""
     with (
-        patch("custom_components.vklass.config_flow.EID_QR_INTERVAL", 0),
+        patch("custom_components.vklass_guardian.config_flow.EID_QR_INTERVAL", 0),
         patch(
-            "custom_components.vklass.config_flow.EID_POLL_INTERVAL",
+            "custom_components.vklass_guardian.config_flow.EID_POLL_INTERVAL",
             {AUTH_BANKID: 0, AUTH_FREJA: 0},
         ),
     ):
@@ -53,6 +55,8 @@ class FakeEidLogin:
     fail: ClassVar[bool] = False
     # HTTP errors before the first answer, as Vklass gives when asked too early
     http_errors: ClassVar[int] = 0
+    # Status calls that time out before the first answer
+    timeouts: ClassVar[int] = 0
 
     def __init__(self, session: Any, method: Any, organisation_id: int | None) -> None:
         self.method = method
@@ -79,7 +83,11 @@ class FakeEidLogin:
 
     async def poll(self) -> EidStatus:
         if FakeEidLogin.fail:
-            raise EidError("Avbruten.")
+            # Vklass' own words, shown to the user
+            raise EidRefusedError("Avbruten.")
+        if FakeEidLogin.timeouts:
+            FakeEidLogin.timeouts -= 1
+            raise TimeoutError
         if FakeEidLogin.http_errors:
             FakeEidLogin.http_errors -= 1
             raise EidHttpError("status returned HTTP 403")
@@ -161,7 +169,7 @@ async def test_bankid_shows_the_qr_page_and_the_autostart_link(
         )
         assert result["type"] is FlowResultType.SHOW_PROGRESS
         placeholders = result["description_placeholders"]
-        assert placeholders["qr_url"].startswith("/api/vklass/bankid/")
+        assert placeholders["qr_url"].startswith("/api/vklass_guardian/bankid/")
         # No bankid:// link: Home Assistant's markdown turns it into a link to the dashboard
         assert "autostart_url" not in placeholders
         await hass.async_block_till_done()
@@ -187,6 +195,7 @@ async def test_cancelled_eid_login_can_be_tried_again(hass: HomeAssistant) -> No
         result = await hass.config_entries.flow.async_configure(result["flow_id"])
         assert result["step_id"] == "eid_failed"
         assert result["errors"] == {"base": "eid_failed"}
+        assert result["description_placeholders"]["message"] == "Avbruten."
         result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
         assert result["step_id"] == "eid"
     FakeEidLogin.fail = False
@@ -194,10 +203,10 @@ async def test_cancelled_eid_login_can_be_tried_again(hass: HomeAssistant) -> No
 
 async def test_organisation_methods_limit_the_choice(hass: HomeAssistant) -> None:
     """An organisation with only its own login offers just the cookie."""
-    from custom_components.vklass.eid import LoginMethod
+    from custom_components.vklass_guardian.eid import LoginMethod
 
     with patch(
-        "custom_components.vklass.config_flow.eid.fetch_login_methods",
+        "custom_components.vklass_guardian.config_flow.eid.fetch_login_methods",
         return_value={LoginMethod.SAML},
     ):
         result = await hass.config_entries.flow.async_init(
@@ -229,7 +238,9 @@ async def test_eid_login_times_out(hass: HomeAssistant) -> None:
     FakeEidLogin.http_errors = 0
     with (
         patch(EID_LOGIN, FakeEidLogin),
-        patch("custom_components.vklass.config_flow.EID_TIMEOUT", timedelta(0)),
+        patch(
+            "custom_components.vklass_guardian.config_flow.EID_TIMEOUT", timedelta(0)
+        ),
     ):
         result = await _start(hass, AUTH_FREJA)
         result = await _submit_and_wait(hass, result)
@@ -283,3 +294,100 @@ async def test_reauth_with_freja_renews_the_cookie(
     if entry.state is config_entries.ConfigEntryState.LOADED:
         assert await hass.config_entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()
+
+
+async def test_a_slow_status_answer_is_retried(hass: HomeAssistant) -> None:
+    """One status call that times out must not end the login as "too late"."""
+    FakeEidLogin.fail = False
+    FakeEidLogin.http_errors = 0
+    FakeEidLogin.timeouts = 2
+    with (
+        patch(EID_LOGIN, FakeEidLogin),
+        patch(CHILDREN_FOR_COOKIE, return_value=CHILDREN),
+    ):
+        result = await _start(hass, AUTH_FREJA)
+        result = await _submit_and_wait(hass, result)
+    assert result["step_id"] == "settings"
+    assert FakeEidLogin.timeouts == 0
+
+
+async def test_reauth_with_another_account_is_refused(
+    hass: HomeAssistant, fake_client: Any
+) -> None:
+    """Another guardian's e-ID must not replace the session of this entry."""
+    FakeEidLogin.fail = False
+    FakeEidLogin.http_errors = 0
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="cookie-111111",
+        data={CONF_AUTH_METHOD: AUTH_FREJA, DATA_COOKIE: "OLD-COOKIE"},
+    )
+    entry.add_to_hass(hass)
+    with (
+        patch(EID_LOGIN, FakeEidLogin),
+        patch(CHILDREN_FOR_COOKIE, return_value=CHILDREN),
+    ):
+        result = await entry.start_reauth_flow(hass)
+        result = await _submit_and_wait(hass, result)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "wrong_account"
+    assert entry.data[DATA_COOKIE] == "OLD-COOKIE"
+
+
+async def test_cookie_reauth_with_another_account_is_refused(
+    hass: HomeAssistant,
+) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="cookie-111111",
+        data={CONF_AUTH_METHOD: AUTH_COOKIE, DATA_COOKIE: "OLD-COOKIE"},
+    )
+    entry.add_to_hass(hass)
+    result = await entry.start_reauth_flow(hass)
+    with patch(CHILDREN_FOR_COOKIE, return_value=CHILDREN):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {DATA_COOKIE: "SOMEONE-ELSES"}
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "wrong_account"
+    assert entry.data[DATA_COOKIE] == "OLD-COOKIE"
+
+
+def test_same_account_needs_one_child_in_common() -> None:
+    children = {"1": {"id": 900001}, "2": {"id": 900003}}
+    assert same_account("cookie-900001-900002", children)  # a child added or gone
+    assert not same_account("cookie-111111", children)
+    assert same_account("test-user", children)  # password entries are not checked here
+    assert same_account(None, children)
+
+
+async def test_without_an_organisation_every_method_is_offered(
+    hass: HomeAssistant,
+) -> None:
+    """An organisation that is not listed still gets BankID and Freja eID."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {DATA_ORGANISATION_ID: "other"}
+    )
+    assert result["step_id"] == "method"
+    schema = result["data_schema"].schema
+    selector = schema[next(iter(schema))]
+    assert selector.config["options"] == ["password", "bankid", "freja", "cookie"]
+
+
+async def test_organisation_list_unreadable_offers_every_method(
+    hass: HomeAssistant,
+) -> None:
+    with patch(
+        "custom_components.vklass_guardian.config_flow.eid.fetch_organisations",
+        side_effect=TimeoutError,
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+    assert result["step_id"] == "method"
+    schema = result["data_schema"].schema
+    selector = schema[next(iter(schema))]
+    assert selector.config["options"] == ["password", "bankid", "freja", "cookie"]

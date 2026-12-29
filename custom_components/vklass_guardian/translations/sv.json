@@ -1,0 +1,412 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Vklass",
+        "description": "Välj din kommun eller huvudman, som på Vklass inloggningssida. Bara dess inloggningssätt visas sedan. Lämna tomt om den inte finns i listan.",
+        "data": {
+          "organisation_id": "Organisation"
+        }
+      },
+      "password": {
+        "title": "Vklass",
+        "description": "Logga in med ditt Vklass-användarnamn och lösenord.",
+        "data": {
+          "username": "Användarnamn",
+          "password": "Lösenord"
+        }
+      },
+      "cookie": {
+        "title": "Vklass-sessionscookie",
+        "description": "Logga in på Vklass i webbläsaren, kopiera värdet för cookien se.vklass.authentication och klistra in det här. Cookien kan gå ut, då behöver du klistra in en ny.",
+        "data": {
+          "cookie": "Cookie-värde"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Vklass-inloggningen har gått ut",
+        "description": "Ange aktuellt lösenord eller sessionscookie för {username}.",
+        "data": {
+          "password": "Lösenord",
+          "cookie": "Cookie-värde"
+        }
+      },
+      "settings": {
+        "title": "Inställningar",
+        "description": "Välj vilka kalenderkategorier som ska visas och om heldagshändelser som pågår flera dygn ska döljas. Skol-id hittas automatiskt. Du kan ändra detta senare under Konfigurera. Bredvid varje barns skol-id kan du välja skolans zon: barnets device tracker \"I skolan\" placerar då barnet där.",
+        "data": {
+          "calendar_categories": "Kalenderkategorier",
+          "hide_multiday_all_day": "Dölj heldagshändelser som pågår flera dygn",
+          "news_days": "Dagar med nyheter",
+          "attachment_days": "Dagar bilagor sparas",
+          "attachment_cache_mb": "Storlek på bilagecachen",
+          "light_refresh_minutes": "Intervall meddelanden och nyheter"
+        },
+        "data_description": {
+          "news_days": "Hur många dagar bakåt nyhetssensorn visar artiklar (1–30).",
+          "attachment_days": "Hämtade bilagor tas bort efter så här många dagar (1–365).",
+          "attachment_cache_mb": "De äldsta bilagorna tas bort när cachen blir större än så här (10–2000 MB).",
+          "light_refresh_minutes": "Minuter mellan de lätta uppdateringarna av meddelanden, notiser och nyheter på vardagar (15–240)."
+        }
+      },
+      "method": {
+        "title": "Vklass",
+        "description": "Välj hur du vill logga in på Vklass.",
+        "data": {
+          "auth_method": "Autentiseringsmetod"
+        }
+      },
+      "eid": {
+        "title": "Logga in med {method}",
+        "description": "Ange ditt personnummer (ÅÅÅÅMMDD-NNNN). Det skickas till Vklass för att starta inloggningen och sparas aldrig. Godkänn sedan i {method}-appen.",
+        "data": {
+          "ssn": "Personnummer"
+        }
+      },
+      "eid_failed": {
+        "title": "Inloggning med {method}",
+        "description": "Inloggningen blev inte klar.\n\n{message}\n\nSkicka för att försöka igen."
+      }
+    },
+    "error": {
+      "invalid_auth": "Fel användarnamn eller lösenord.",
+      "invalid_cookie": "Sessionscookien är inte giltig eller har gått ut.",
+      "no_children": "Inga elever hittades på kontot.",
+      "cannot_connect": "Kunde inte ansluta till Vklass.",
+      "invalid_ssn": "Inte ett giltigt personnummer.",
+      "eid_failed": "Inloggningen med e-legitimation misslyckades eller avbröts.",
+      "eid_timeout": "Inloggningen godkändes inte i tid."
+    },
+    "abort": {
+      "already_configured": "Det här Vklass-kontot är redan konfigurerat.",
+      "reauth_successful": "Inloggningen är förnyad.",
+      "no_children": "Inga barn hittades på kontot.",
+      "wrong_account": "Inloggningen gäller ett annat Vklass-konto. Logga in med kontot som lades till."
+    },
+    "progress": {
+      "bankid": "Skanna QR-koden med BankID-appen. Inloggningen fortsätter här när du har godkänt.\n\n![BankID QR-kod]({qr_url})",
+      "freja": "Godkänn inloggningen i Freja eID-appen. Inloggningen fortsätter här när du har godkänt."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Vklass-inställningar",
+        "description": "Skol-id hittas automatiskt. Om en elev har fler än ett möjligt skol-id väljer du rätt här. Lämna fältet tomt för att behålla det automatiska valet. Elever utan skol-id får inga betyg- eller ämnesdata. Bredvid varje barns skol-id kan du välja skolans zon: barnets device tracker \"I skolan\" placerar då barnet där.",
+        "data": {
+          "calendar_categories": "Kalenderkategorier",
+          "hide_multiday_all_day": "Dölj heldagshändelser som pågår flera dygn",
+          "news_days": "Dagar med nyheter",
+          "attachment_days": "Dagar bilagor sparas",
+          "attachment_cache_mb": "Storlek på bilagecachen",
+          "light_refresh_minutes": "Intervall meddelanden och nyheter"
+        },
+        "data_description": {
+          "news_days": "Hur många dagar bakåt nyhetssensorn visar artiklar (1–30).",
+          "attachment_days": "Hämtade bilagor tas bort efter så här många dagar (1–365).",
+          "attachment_cache_mb": "De äldsta bilagorna tas bort när cachen blir större än så här (10–2000 MB).",
+          "light_refresh_minutes": "Minuter mellan de lätta uppdateringarna av meddelanden, notiser och nyheter på vardagar (15–240)."
+        }
+      }
+    }
+  },
+  "selector": {
+    "auth_method": {
+      "options": {
+        "bankid": "BankID",
+        "freja": "Freja eID",
+        "password": "Användarnamn och lösenord",
+        "cookie": "Sessionscookie"
+      }
+    },
+    "calendar_categories": {
+      "options": {
+        "lecture": "Lektioner",
+        "event": "Kalenderhändelser",
+        "assignment": "Uppgifter",
+        "plan": "Planeringar",
+        "vacantday": "Lediga dagar",
+        "absence": "Frånvaro",
+        "leave": "Ledighetsansökningar",
+        "other": "Övrigt"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "care_tomorrow": {
+        "name": "Omsorgstid imorgon"
+      },
+      "attendance": {
+        "name": "Närvaro",
+        "state_attributes": {
+          "state": {
+            "name": "Läge",
+            "state": {
+              "checked_in": "Incheckad",
+              "checked_out": "Utcheckad",
+              "not_present": "Ej närvarande"
+            }
+          },
+          "time": {
+            "name": "Tid"
+          }
+        }
+      },
+      "next_lesson": {
+        "name": "Nästa lektion"
+      },
+      "merit_value": {
+        "name": "Meritvärde"
+      },
+      "current_grades": {
+        "name": "Aktuella betyg"
+      },
+      "courses_active": {
+        "name": "Pågående ämnen"
+      },
+      "course_attendance": {
+        "name": "Närvaro i ämnen"
+      },
+      "absences_upcoming": {
+        "name": "Kommande frånvaro"
+      },
+      "messages": {
+        "name": "Olästa meddelanden"
+      },
+      "notifications": {
+        "name": "Notifieringar",
+        "state_attributes": {
+          "data_current": {
+            "name": "Data är aktuell",
+            "state": {
+              "true": "Ja",
+              "false": "Nej"
+            }
+          },
+          "updated_at": {
+            "name": "Senast uppdaterad"
+          },
+          "failing_since": {
+            "name": "Ingen ny data sedan"
+          }
+        }
+      },
+      "news": {
+        "name": "Nyheter"
+      },
+      "care_time": {
+        "name": "Omsorgstid"
+      },
+      "menu": {
+        "name": "Lunch"
+      },
+      "assignments": {
+        "name": "Kommande uppgifter"
+      }
+    },
+    "binary_sensor": {
+      "idrott_today": {
+        "name": "Idrott idag"
+      },
+      "idrott_tomorrow": {
+        "name": "Idrott imorgon"
+      },
+      "holiday_confirmation": {
+        "name": "Lov behöver bekräftas"
+      },
+      "absent_now": {
+        "name": "Frånvarande just nu",
+        "state": {
+          "on": "Ja",
+          "off": "Nej"
+        }
+      }
+    },
+    "calendar": {
+      "schedule": {
+        "name": "Schema"
+      }
+    },
+    "button": {
+      "report_absence": {
+        "name": "Anmäl frånvaro Vklass"
+      },
+      "update": {
+        "name": "Uppdatera"
+      }
+    },
+    "event": {
+      "account_events": {
+        "name": "Händelser",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new_article": "Ny nyhet"
+            }
+          }
+        }
+      },
+      "child_events": {
+        "name": "Händelser",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "attendance_changed": "Närvaro ändrad",
+              "checked_in": "Incheckad",
+              "checked_out": "Utcheckad",
+              "lesson_cancelled": "Inställd lektion",
+              "new_assignment": "Ny uppgift",
+              "absence_reported": "Frånvaro anmäld",
+              "leave_status_changed": "Ledighetsansökan ändrad",
+              "care_time_changed": "Omsorgstid ändrad",
+              "new_grade": "Nytt betyg",
+              "course_judgement": "Kursomdöme"
+            }
+          }
+        }
+      }
+    },
+    "device_tracker": {
+      "school_presence": {
+        "name": "I skolan"
+      }
+    }
+  },
+  "exceptions": {
+    "login_rejected": {
+      "message": "Vklass avvisade inloggningen. Autentisera integrationen igen."
+    },
+    "absence_report_failed": {
+      "message": "Det gick inte att anmäla frånvaro: {error}"
+    },
+    "absence_already_reported": {
+      "message": "En frånvaro är redan anmäld för barnet just nu."
+    },
+    "student_not_found": {
+      "message": "Inget laddat Vklass-konto har ett barn med det elev-id:t."
+    },
+    "set_care_day_failed": {
+      "message": "Det gick inte att ställa in omsorgsdagen: {error}"
+    },
+    "login_failed": {
+      "message": "Det gick inte att logga in i Vklass: {error}"
+    },
+    "update_failed": {
+      "message": "Det gick inte att uppdatera från Vklass: {error}"
+    },
+    "attachment_not_found": {
+      "message": "Bilagan är okänd. Den kan ha tagits bort från Vklass, eller så är nyheten eller uppgiften äldre än 30 dagar."
+    },
+    "attachment_unavailable": {
+      "message": "Bilagan kunde inte hämtas från Vklass."
+    },
+    "entry_not_loaded": {
+      "message": "Ingen laddad Vklass-integration hittades."
+    },
+    "lookup_failed": {
+      "message": "Det gick inte att hämta från Vklass. Försök igen senare."
+    },
+    "article_not_found": {
+      "message": "Nyhetsartikeln hittades inte."
+    },
+    "assignment_not_found": {
+      "message": "Uppgiften hittades inte."
+    },
+    "calendar_failed": {
+      "message": "Det gick inte att hämta kalendern från Vklass. Försök igen senare."
+    }
+  },
+  "issues": {
+    "session_expired": {
+      "title": "Vklass-inloggningen har gått ut",
+      "description": "Home Assistant kan inte längre logga in i Vklass. Öppna Vklass-integrationen och autentisera den igen. Ärendet försvinner när nästa uppdatering fungerar."
+    },
+    "care_schedule_unreadable": {
+      "title": "Vklass omsorgsschema kan inte läsas",
+      "description": "Vklass-integrationen har inte kunnat läsa omsorgsschemat på {days} dagar. Vklass har troligen ändrat sidan. Omsorgstider och omsorgsveckan uppdateras inte. Uppdatera integrationen när en ny version finns, eller rapportera felet med en debug-logg. Ärendet försvinner när omsorgsschemat går att läsa igen."
+    },
+    "confirm_contact_details": {
+      "title": "Bekräfta dina kontaktuppgifter i Vklass",
+      "description": "Vklass ber dig bekräfta dina kontaktuppgifter, som det gör ungefär var tredje månad, och visar inga andra sidor förrän du har gjort det. Logga in i Vklass i webbläsaren och bekräfta dem under Inställningar. Integrationen behåller senaste data under tiden och bekräftar dem aldrig själv. Ärendet försvinner när nästa uppdatering fungerar."
+    }
+  },
+  "services": {
+    "set_care_day": {
+      "name": "Ställ in omsorgsdag",
+      "description": "Spara omsorgstiderna för ett barn en dag. Ändrar vad skolan ser, så använd den med eftertanke.",
+      "fields": {
+        "student_id": {
+          "name": "Elev-id",
+          "description": "Barnets elev-id, som det visas i Vklass omsorgsschema."
+        },
+        "school_id": {
+          "name": "Skol-id",
+          "description": "Skol-id för barnets omsorgsschema."
+        },
+        "date": {
+          "name": "Datum",
+          "description": "Dagen som ska ändras."
+        },
+        "start": {
+          "name": "Starttid",
+          "description": "Format HH:MM."
+        },
+        "end": {
+          "name": "Sluttid",
+          "description": "Format HH:MM."
+        },
+        "on_leave": {
+          "name": "Ledig",
+          "description": "Markera barnet som ledigt den dagen."
+        },
+        "message": {
+          "name": "Meddelande till personalen",
+          "description": "Syns för personalen i omsorgsschemat."
+        }
+      }
+    },
+    "get_attachment_url": {
+      "name": "Hämta länk till bilaga",
+      "description": "En signerad, tidsbegränsad länk till en bilaga, till exempel för en notis. Länken sparas ingenstans och slutar fungera vid angiven tid, eller när Home Assistant startas om.",
+      "fields": {
+        "media_content_id": {
+          "name": "Bilaga",
+          "description": "Bilagans media_content_id, från en new_article- eller new_assignment-händelse eller nyhetssensorn."
+        },
+        "expires": {
+          "name": "Giltig i",
+          "description": "Antal minuter länken fungerar."
+        }
+      }
+    },
+    "get_article": {
+      "name": "Hämta nyhetsartikel",
+      "description": "En nyhetsartikel med hela texten och bilagorna, till exempel för en AI-sammanfattning. Artiklar äldre än nyhetsdagarna hämtas från Vklass. Texten returneras bara och sparas aldrig.",
+      "fields": {
+        "id": {
+          "name": "Artikel-id",
+          "description": "Artikelns id, till exempel från new_article-händelsen."
+        },
+        "config_entry_id": {
+          "name": "Vklass-konto",
+          "description": "Integrationen att leta i. Lämna tomt för att leta i alla."
+        }
+      }
+    },
+    "get_assignment": {
+      "name": "Hämta uppgift",
+      "description": "En uppgift med hela beskrivningen och bilagorna. En uppgift utanför den hämtade kalendern läses från sin egen sida, utan titel, datum och beskrivning.",
+      "fields": {
+        "id": {
+          "name": "Uppgifts-id",
+          "description": "Uppgiftens id, till exempel från new_assignment-händelsen eller sensorn Kommande uppgifter."
+        },
+        "config_entry_id": {
+          "name": "Vklass-konto",
+          "description": "Integrationen att leta i. Lämna tomt för att leta i alla."
+        }
+      }
+    }
+  }
+}

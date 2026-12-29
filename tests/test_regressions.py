@@ -9,7 +9,7 @@ import sys
 import types
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-INTEGRATION = ROOT / "custom_components" / "vklass"
+INTEGRATION = ROOT / "custom_components" / "vklass_guardian"
 PKG = "vklass_under_test_regressions"
 _pkg = types.ModuleType(PKG)
 _pkg.__path__ = [str(INTEGRATION)]

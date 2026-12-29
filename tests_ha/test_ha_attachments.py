@@ -45,9 +45,11 @@ async def test_attachment_resolves_to_a_local_file_downloaded_once(
     await loaded_entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
 
-    media_id = f"media-source://vklass/{loaded_entry.entry_id}/{GUID}.pdf"
+    media_id = f"media-source://vklass_guardian/{loaded_entry.entry_id}/{GUID}.pdf"
     # One folder per month, the files named after their article
-    browse = await media_source.async_browse_media(hass, "media-source://vklass")
+    browse = await media_source.async_browse_media(
+        hass, "media-source://vklass_guardian"
+    )
     (folder,) = browse.children
     assert folder.title == today().strftime("%Y-%m")
     files = await media_source.async_browse_media(hass, folder.media_content_id)
@@ -81,7 +83,9 @@ async def test_unknown_attachment_is_not_resolved(
     assert await async_setup_component(hass, "media_source", {})
     try:
         await media_source.async_resolve_media(
-            hass, f"media-source://vklass/{loaded_entry.entry_id}/{GUID}.pdf", None
+            hass,
+            f"media-source://vklass_guardian/{loaded_entry.entry_id}/{GUID}.pdf",
+            None,
         )
     except media_source.Unresolvable:
         pass
@@ -98,7 +102,7 @@ async def test_removing_the_integration_deletes_its_cache(
     await loaded_entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     resolved = await media_source.async_resolve_media(
-        hass, f"media-source://vklass/{loaded_entry.entry_id}/{GUID}.pdf", None
+        hass, f"media-source://vklass_guardian/{loaded_entry.entry_id}/{GUID}.pdf", None
     )
     directory = resolved.path.parent
     assert directory.is_dir()
@@ -122,10 +126,10 @@ async def test_attachment_url_service_gives_a_signed_link(
     await loaded_entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     result = await hass.services.async_call(
-        "vklass",
+        "vklass_guardian",
         "get_attachment_url",
         {
-            "media_content_id": f"media-source://vklass/{loaded_entry.entry_id}/{GUID}.pdf",
+            "media_content_id": f"media-source://vklass_guardian/{loaded_entry.entry_id}/{GUID}.pdf",
             "expires": 5,
         },
         blocking=True,
@@ -150,7 +154,11 @@ async def test_get_article_gives_the_full_text_from_the_data(
     await loaded_entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     result = await hass.services.async_call(
-        "vklass", "get_article", {"id": 42}, blocking=True, return_response=True
+        "vklass_guardian",
+        "get_article",
+        {"id": 42},
+        blocking=True,
+        return_response=True,
     )
     assert result["text"] == "The whole letter."
     assert result["files"][0]["media_content_id"].endswith(f"{GUID}.pdf")
@@ -168,7 +176,11 @@ async def test_get_article_fetches_an_older_article_once(
     fake_client.old_news = [old]
     for _ in range(2):
         result = await hass.services.async_call(
-            "vklass", "get_article", {"id": 7}, blocking=True, return_response=True
+            "vklass_guardian",
+            "get_article",
+            {"id": 7},
+            blocking=True,
+            return_response=True,
         )
         assert result["text"] == "Old text."
     assert fake_client.calls.count("article") == 1
@@ -183,7 +195,11 @@ async def test_get_article_unknown_id_is_a_translated_error(
 ) -> None:
     try:
         await hass.services.async_call(
-            "vklass", "get_article", {"id": 99}, blocking=True, return_response=True
+            "vklass_guardian",
+            "get_article",
+            {"id": 99},
+            blocking=True,
+            return_response=True,
         )
     except HomeAssistantError as err:
         assert err.translation_key == "article_not_found"
@@ -195,14 +211,22 @@ async def test_get_assignment_reads_its_page_when_not_in_the_calendar(
     hass: HomeAssistant, fake_client: FakeVklassClient, loaded_entry: MockConfigEntry
 ) -> None:
     result = await hass.services.async_call(
-        "vklass", "get_assignment", {"id": 7}, blocking=True, return_response=True
+        "vklass_guardian",
+        "get_assignment",
+        {"id": 7},
+        blocking=True,
+        return_response=True,
     )
     assert result["kind"] == "Prov"
     assert result["subject"] == "Matematik"
     assert result["title"] is None
     try:
         await hass.services.async_call(
-            "vklass", "get_assignment", {"id": 8}, blocking=True, return_response=True
+            "vklass_guardian",
+            "get_assignment",
+            {"id": 8},
+            blocking=True,
+            return_response=True,
         )
     except HomeAssistantError as err:
         assert err.translation_key == "assignment_not_found"

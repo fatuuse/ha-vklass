@@ -19,7 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PKG = "vklass_under_test"
 if PKG not in sys.modules:
     _pkg = types.ModuleType(PKG)
-    _pkg.__path__ = [str(ROOT / "custom_components" / "vklass")]
+    _pkg.__path__ = [str(ROOT / "custom_components" / "vklass_guardian")]
     sys.modules[PKG] = _pkg
 eid = importlib.import_module(f"{PKG}.eid")
 
@@ -196,8 +196,62 @@ def test_cookies_the_strict_parser_drops_are_kept():
     eid._keep_cookies(session, resp)
     cookies = session.cookie_jar.filter_cookies(None)
     assert cookies["bbn_client_id"].value == "a:b/c"
-    # A cookie already in the jar is left as aiohttp parsed it
-    assert cookies["kept"].value == "old"
+    # A new value for a cookie in the jar (rotated, dropped by aiohttp this time) replaces it
+    assert cookies["kept"].value == "1"
     assert "broken-without-value" not in cookies
     # Deleted by the server: not brought back
     assert "vk-rmbk" not in cookies
+
+
+async def test_status_page_that_is_not_json_is_retried_not_fatal() -> None:
+    """An error page instead of JSON must not end the flow with an unknown error."""
+    session = FakeSession(
+        lambda m, u, **kw: FakeResp(status=200, text="<html>oops</html>")
+    )
+    login = eid.EidLogin(session, eid.EidMethod.FREJA, 211)  # type: ignore[arg-type]
+    login.pending = eid.EidPending("ref", "token", None, None)
+    with pytest.raises(eid.EidHttpError):
+        await login.poll()
+
+
+async def test_broken_qr_code_is_an_eid_error() -> None:
+    session = FakeSession(
+        lambda m, u, **kw: FakeResp(
+            status=200, text='{"base64QrCode": "@@not base64@@"}'
+        )
+    )
+    login = eid.EidLogin(session, eid.EidMethod.BANKID, 211)  # type: ignore[arg-type]
+    login.pending = eid.EidPending("ref", "token", "ctx", None)
+    with pytest.raises(eid.EidError):
+        await login.qr_code()
+
+
+async def test_refused_login_carries_vklass_text() -> None:
+    session = FakeSession(
+        lambda m, u, **kw: FakeResp(
+            status=200, text='{"errorOccured": true, "statusMessage": "Avbruten."}'
+        )
+    )
+    login = eid.EidLogin(session, eid.EidMethod.FREJA, 211)  # type: ignore[arg-type]
+    login.pending = eid.EidPending("ref", "token", None, None)
+    with pytest.raises(eid.EidRefusedError, match="Avbruten."):
+        await login.poll()
+
+
+def test_a_cookie_aiohttp_already_took_is_left_alone() -> None:
+    session = FakeSession()
+    session.cookie_jar.update_cookies({"same": "abc"})
+    calls: list[object] = []
+    original = session.cookie_jar.update_cookies
+    session.cookie_jar.update_cookies = lambda c, u=None: (
+        calls.append(c) or original(c, u)
+    )  # type: ignore[method-assign]
+    eid._keep_cookies(session, FakeResp(headers={"Set-Cookie": "same=abc; path=/"}))
+    assert calls == []
+
+
+def test_ssn_of_someone_not_alive_is_refused() -> None:
+    today = date(2026, 12, 29)
+    assert eid.normalize_ssn("18251231-1230", today) is None
+    assert eid.normalize_ssn("20301231-1233", today) is None
+    assert eid.normalize_ssn("19121212-1212", today) == "19121212-1212"

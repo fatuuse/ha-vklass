@@ -17,7 +17,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PKG = "vklass_under_test"
 if PKG not in sys.modules:
     _pkg = types.ModuleType(PKG)
-    _pkg.__path__ = [str(ROOT / "custom_components" / "vklass")]
+    _pkg.__path__ = [str(ROOT / "custom_components" / "vklass_guardian")]
     sys.modules[PKG] = _pkg
 api = importlib.import_module(f"{PKG}.api")
 files = importlib.import_module(f"{PKG}.files")
@@ -495,7 +495,10 @@ def test_known_files_include_assignments_and_media_ids_are_added() -> None:
     news_file = {"name": "L.pdf", "url": URL}
     other = {"name": "x", "url": "https://example.invalid/x.pdf"}
     files.add_media_ids([news_file, other], "entry1")
-    assert news_file["media_content_id"] == f"media-source://vklass/entry1/{GUID}.pdf"
+    assert (
+        news_file["media_content_id"]
+        == f"media-source://vklass_guardian/entry1/{GUID}.pdf"
+    )
     assert news_file["media_content_type"] == "application/pdf"
     assert "media_content_id" not in other
 
@@ -647,3 +650,51 @@ def test_media_browser_titles_by_day_and_child() -> None:
     assert one.browse_title == "18_Alex_Brev.pdf"
     assert both.browse_title == "18_Brev.pdf"
     assert undated.browse_title == "Brev.pdf"
+
+
+def test_a_download_in_progress_is_not_removed_for_the_size_limit(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A part file being written is not counted, so the size limit never removes it."""
+    cache = files.AttachmentCache(tmp_path, max_bytes=10)
+    writing = tmp_path / "now.pdf.part"
+    writing.write_bytes(b"x" * 100)
+    stats = cache.cleanup()
+    assert writing.exists()
+    assert (stats.removed, stats.files, stats.bytes) == (0, 0, 0)
+
+
+def test_a_damaged_index_entry_is_dropped_not_fatal(tmp_path: pathlib.Path) -> None:
+    """The clean-up runs in every refresh: a bad index must not stop the refresh."""
+    cache = files.AttachmentCache(tmp_path)
+    ref = files.file_ref(URL, "x.pdf")
+    cache.remember([ref])
+    index_path = tmp_path / files.INDEX_FILE
+    index = __import__("json").loads(index_path.read_text(encoding="utf-8"))
+    index["bad-1.pdf"] = "not a dict"
+    index["bad-2.pdf"] = {"seen": "yesterday"}
+    index_path.write_text(__import__("json").dumps(index), encoding="utf-8")
+    assert [r.key for r in cache.entries()] == [ref.key]
+    assert cache.cleanup().links == 1
+    assert cache.lookup(ref.key) is not None
+
+
+def test_index_written_from_several_threads_keeps_every_file(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A refresh, a download and the clean-up can write the index at the same time."""
+    import threading
+
+    cache = files.AttachmentCache(tmp_path)
+    refs = [
+        files.file_ref(f"https://files.vklass.se/{GUID[:-2]}{n:02d}.pdf", f"f{n}")
+        for n in range(40)
+    ]
+    threads = [
+        threading.Thread(target=cache.remember, args=([ref],)) for ref in refs
+    ] + [threading.Thread(target=cache.cleanup) for _ in range(5)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert {r.key for r in cache.entries()} == {r.key for r in refs}

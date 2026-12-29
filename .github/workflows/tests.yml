@@ -1,16 +1,23 @@
 name: Tests
 permissions:
   contents: read
+# Also once a month (the 1st at 05:57 UTC): there is no lock file, so the tests then run
+# against the newest Home Assistant and catch breaking changes in new versions.
+# The Home Assistant beta has its own workflow, beta.yml.
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "57 5 1 * *"
 
 jobs:
   pytest:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v4
       - uses: actions/setup-python@v5
         with:
@@ -19,14 +26,19 @@ jobs:
       - name: Install test dependencies
         run: uv sync --group test
 
-      - name: Run pytest
-        run: uv run pytest tests
+      - name: Run pytest with coverage
+        run: >-
+          uv run pytest tests
+          --cov=custom_components/vklass_guardian
+          --cov-report=term-missing
 
   pytest-ha:
     name: pytest (real Home Assistant)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v4
       - uses: actions/setup-python@v5
         with:
@@ -35,20 +47,23 @@ jobs:
       - name: Install Home Assistant test harness
         run: uv sync --group test-ha
 
+      - name: Home Assistant version
+        run: uv run python -c "from homeassistant.const import __version__; print(__version__)"
+
       - name: Run pytest with coverage
         # pytest-cov comes with pytest-homeassistant-custom-component
         run: >-
           uv run pytest tests_ha
-          --cov=custom_components/vklass
+          --cov=custom_components/vklass_guardian
           --cov-report=term-missing
 
   mypy-strict:
     name: mypy --strict (real Home Assistant)
     runs-on: ubuntu-latest
-    # Not blocking yet: strict typing against Home Assistant's own types has not been run before.
-    continue-on-error: true
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v4
       - uses: actions/setup-python@v5
         with:
@@ -58,4 +73,4 @@ jobs:
         run: uv sync --group test-ha
 
       - name: Run mypy in strict mode
-        run: uv run mypy --strict custom_components/vklass
+        run: uv run mypy --strict custom_components/vklass_guardian

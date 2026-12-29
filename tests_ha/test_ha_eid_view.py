@@ -10,8 +10,8 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 from yarl import URL
 
-from custom_components.vklass import eid
-from custom_components.vklass.eid_view import (
+from custom_components.vklass_guardian import eid
+from custom_components.vklass_guardian.eid_view import (
     frame,
     qr_image_path,
     register_qr,
@@ -28,7 +28,7 @@ async def test_qr_stream_sends_each_code_and_ends_with_the_login(
     token = register_qr(hass)
     set_qr(hass, token, b"PNG-1")
     client = await hass_client_no_auth()
-    with patch("custom_components.vklass.eid_view.FRAME_CHECK", 0.01):
+    with patch("custom_components.vklass_guardian.eid_view.FRAME_CHECK", 0.01):
         resp = await client.get(qr_image_path(token))
         assert resp.status == 200
         assert resp.headers["Content-Type"].startswith("multipart/x-mixed-replace")

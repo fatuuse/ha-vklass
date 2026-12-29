@@ -19,7 +19,7 @@ _fakeha.install()
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PKG = "vklass_under_test_platforms"
 _pkg = types.ModuleType(PKG)
-_pkg.__path__ = [str(ROOT / "custom_components" / "vklass")]
+_pkg.__path__ = [str(ROOT / "custom_components" / "vklass_guardian")]
 sys.modules[PKG] = _pkg
 # diagnostics, services and button do `from . import VklassConfigEntry`; avoid importing the real __init__.
 _pkg.VklassConfigEntry = object  # type: ignore[attr-defined]
@@ -199,7 +199,7 @@ async def test_service_unknown_student_raises_a_translated_error():
         )
     except HomeAssistantError as err:
         assert err.translation_key == "student_not_found"
-        assert err.translation_domain == "vklass"
+        assert err.translation_domain == "vklass_guardian"
     else:
         raise AssertionError("expected HomeAssistantError")
 
@@ -292,6 +292,7 @@ def _bare_coordinator():
     )
     coordinator._issue_id = "session_expired_test"
     coordinator._expired_logged = False
+    coordinator.config_entry.data = {}
     coordinator._keepalive_interval = timedelta(hours=1)
     coordinator.news_days = coordinator_module.NEWS_DAYS_RANGE[0]
     coordinator._keepalive_unsub = None
@@ -501,6 +502,10 @@ def test_light_refresh_runs_once_a_day_on_weekends():
     assert coordinator._skip_on_weekend(friday) is False
     assert coordinator._skip_on_weekend(saturday_morning) is True
     assert coordinator._skip_on_weekend(saturday_noon) is False
+    # The noon refresh failed: the day is not done, so it is tried again
+    assert coordinator._skip_on_weekend(saturday_later) is False
+    # It worked (async_keepalive notes the day): the rest of Saturday is skipped
+    coordinator._weekend_refresh_day = saturday_later.date()
     assert coordinator._skip_on_weekend(saturday_later) is True
     assert coordinator._skip_on_weekend(sunday_noon) is False
 
@@ -553,7 +558,7 @@ def _attachment_hass(known: bool):
         return object()
 
     entry = SimpleNamespace(
-        domain="vklass",
+        domain="vklass_guardian",
         state=services.ConfigEntryState.LOADED,
         runtime_data=SimpleNamespace(attachments=SimpleNamespace(async_ref=async_ref)),
     )
@@ -567,12 +572,12 @@ def _attachment_hass(known: bool):
 async def test_attachment_url_is_signed_and_limited_in_time():
     call = SimpleNamespace(
         data={
-            "media_content_id": f"media-source://vklass/entry1/{GUID}.pdf",
+            "media_content_id": f"media-source://vklass_guardian/entry1/{GUID}.pdf",
             "expires": 30,
         }
     )
     result = await services._handle_get_attachment_url(_attachment_hass(True), call)
-    assert result["path"] == f"/api/vklass/file/entry1/{GUID}.pdf?authSig=test"
+    assert result["path"] == f"/api/vklass_guardian/file/entry1/{GUID}.pdf?authSig=test"
     # No external URL configured in the test: the path is the link
     assert result["url"] == result["path"]
     assert "expires" in result
@@ -580,8 +585,8 @@ async def test_attachment_url_is_signed_and_limited_in_time():
 
 async def test_attachment_url_for_unknown_files_is_refused():
     for media_id in (
-        f"media-source://vklass/entry1/{GUID}.pdf",
-        f"media-source://vklass/other/{GUID}.pdf",
+        f"media-source://vklass_guardian/entry1/{GUID}.pdf",
+        f"media-source://vklass_guardian/other/{GUID}.pdf",
         "media-source://media_source/local/secret.pdf",
     ):
         call = SimpleNamespace(data={"media_content_id": media_id, "expires": 30})
@@ -646,7 +651,7 @@ async def test_assignment_pages_read_once_and_a_few_per_refresh():
     assert first["assessment"] == "Ingen bedömning"
     assert (first["kind"], first["subject"]) == ("Prov", "Matematik")
     assert first["files"][0]["media_content_id"].startswith(
-        "media-source://vklass/entry1/"
+        "media-source://vklass_guardian/entry1/"
     )
     # A page the account cannot open is remembered as empty, not read again
     assert events[1]["files"] == []

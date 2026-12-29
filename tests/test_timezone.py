@@ -27,7 +27,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PKG = "vklass_under_test_platforms"
 if PKG not in sys.modules:
     _pkg = types.ModuleType(PKG)
-    _pkg.__path__ = [str(ROOT / "custom_components" / "vklass")]
+    _pkg.__path__ = [str(ROOT / "custom_components" / "vklass_guardian")]
     _pkg.VklassConfigEntry = object  # type: ignore[attr-defined]
     sys.modules[PKG] = _pkg
     sys.modules[f"{PKG}.entity"] = types.SimpleNamespace(  # type: ignore[assignment]

@@ -20,13 +20,14 @@ from pytest_homeassistant_custom_component.common import (
     mock_restore_cache_with_extra_data,
 )
 
-from custom_components.vklass.api import VklassConnectionError
-from custom_components.vklass.const import (
+from custom_components.vklass_guardian.api import VklassConnectionError
+from custom_components.vklass_guardian.const import (
     DATA_SCHOOL_IDS,
     DOMAIN,
     FAILED_REFRESH_RETRY,
+    STATUS_URL,
 )
-from custom_components.vklass.models import ChildData, VklassData
+from custom_components.vklass_guardian.models import ChildData, VklassData
 
 from .conftest import STUDENT_A, FakeVklassClient, make_child
 from .conftest import make_entry as _entry
@@ -121,7 +122,7 @@ async def test_grades_and_courses_are_not_fetched_again_the_same_week(
 async def test_diagnostics_have_no_personal_data(
     hass: HomeAssistant, loaded_entry: MockConfigEntry
 ) -> None:
-    from custom_components.vklass.diagnostics import (
+    from custom_components.vklass_guardian.diagnostics import (
         async_get_config_entry_diagnostics,
     )
 
@@ -138,10 +139,11 @@ async def test_version_is_logged_at_start(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     manifest = (
-        Path(__file__).resolve().parents[1] / "custom_components/vklass/manifest.json"
+        Path(__file__).resolve().parents[1]
+        / "custom_components/vklass_guardian/manifest.json"
     )
     version = json.loads(manifest.read_text(encoding="utf-8"))["version"]
-    caplog.set_level(logging.DEBUG, logger="custom_components.vklass")
+    caplog.set_level(logging.DEBUG, logger="custom_components.vklass_guardian")
     entry = _entry()
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -307,3 +309,20 @@ async def test_saved_calendar_categories_get_absences(
     finally:
         assert await hass.config_entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()
+
+
+async def test_account_device_links_to_the_vklass_status_page(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry
+) -> None:
+    """The account device's link opens Vklass' page about outages; child devices have none."""
+    registry = dr.async_get(hass)
+    account = registry.async_get_device(identifiers={(DOMAIN, loaded_entry.entry_id)})
+    assert account is not None
+    assert account.configuration_url == STATUS_URL
+    children = [
+        device
+        for device in dr.async_entries_for_config_entry(registry, loaded_entry.entry_id)
+        if device.id != account.id
+    ]
+    assert children
+    assert all(device.configuration_url is None for device in children)

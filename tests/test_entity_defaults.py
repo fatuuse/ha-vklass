@@ -10,7 +10,7 @@ import types
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PKG = "vklass_under_test_defaults"
 _pkg = types.ModuleType(PKG)
-_pkg.__path__ = [str(ROOT / "custom_components" / "vklass")]
+_pkg.__path__ = [str(ROOT / "custom_components" / "vklass_guardian")]
 sys.modules[PKG] = _pkg
 
 summaries = importlib.import_module(f"{PKG}.summaries")
@@ -74,6 +74,11 @@ def test_calendar_and_general_entities_are_always_enabled():
 
 def test_absence_button_stays_disabled():
     assert enabled(_school_only_child(), "report_absence") is False
+
+
+def test_school_tracker_is_opt_in():
+    """Added to a person by the user, so disabled until then."""
+    assert enabled(_school_only_child(), "school_presence") is False
 
 
 if __name__ == "__main__":

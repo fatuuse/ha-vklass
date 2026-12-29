@@ -17,7 +17,7 @@ _fakeha.install()
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PKG = "vklass_under_test_round2"
 _pkg = types.ModuleType(PKG)
-_pkg.__path__ = [str(ROOT / "custom_components" / "vklass")]
+_pkg.__path__ = [str(ROOT / "custom_components" / "vklass_guardian")]
 sys.modules[PKG] = _pkg
 
 summaries = importlib.import_module(f"{PKG}.summaries")
@@ -107,12 +107,15 @@ async def test_school_data_is_fetched_once_a_week():
         coordinator_module.VklassCoordinator
     )
     coordinator._school_cache = {}
-    coordinator._school_cache_since = None
     calls: list[int] = []
 
     async def fetch(student_id, school_id):
         calls.append(student_id)
-        return {"grade_term": str(len(calls))}
+        return {
+            "grade_term": str(len(calls)),
+            "grades_read": True,
+            "courses_read": True,
+        }
 
     coordinator._async_fetch_school_data = fetch
     day = NOW.date()
@@ -140,3 +143,40 @@ def test_child_data_rejects_unknown_fields():
     except KeyError:
         return
     raise AssertionError("unknown fields must raise")
+
+
+async def test_a_failed_school_fetch_is_tried_again_and_keeps_the_last_grades():
+    """A transient error on Friday morning must not leave the week without grades."""
+    coordinator_module = importlib.import_module(f"{PKG}.coordinator")
+    coordinator = coordinator_module.VklassCoordinator.__new__(
+        coordinator_module.VklassCoordinator
+    )
+    coordinator._school_cache = {}
+    results = iter(
+        [
+            {"grade_term": "HT 26", "grades_read": True, "courses_read": True},
+            {"grade_term": None, "grades_read": False, "courses_read": True},
+            {"grade_term": "HT 26", "grades_read": True, "courses_read": True},
+        ]
+    )
+    calls: list[int] = []
+
+    async def fetch(student_id, school_id):
+        calls.append(student_id)
+        return next(results)
+
+    coordinator._async_fetch_school_data = fetch
+    thursday = NOW.date().replace(day=5)
+    friday = NOW.date().replace(day=6)
+    assert (await coordinator._async_school_data("1", 1, 8, thursday))[
+        "grade_term"
+    ] == "HT 26"
+    # Friday's fetch fails: last week's grades stay
+    assert (await coordinator._async_school_data("1", 1, 8, friday))[
+        "grade_term"
+    ] == "HT 26"
+    # And the next refresh the same day tries again
+    await coordinator._async_school_data("1", 1, 8, friday)
+    assert len(calls) == 3
+    await coordinator._async_school_data("1", 1, 8, friday)
+    assert len(calls) == 3
