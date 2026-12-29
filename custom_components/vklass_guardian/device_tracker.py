@@ -8,9 +8,11 @@ not checked in its state is unknown, which a person leaves out: the child's othe
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
-from homeassistant.components.device_tracker import SourceType, TrackerEntity
+from homeassistant.components.device_tracker.config_entry import TrackerEntity
+from homeassistant.components.device_tracker.const import SourceType
 from homeassistant.components.zone import ENTITY_ID_HOME
 from homeassistant.const import ATTR_LATITUDE, ATTR_LONGITUDE, STATE_HOME
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
@@ -25,6 +27,8 @@ from .models import ChildData
 
 # Entities only read coordinator data
 PARALLEL_UPDATES = 0
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class VklassSchoolTracker(VklassChildEntity, TrackerEntity):
@@ -74,6 +78,13 @@ class VklassSchoolTracker(VklassChildEntity, TrackerEntity):
         if not self.child.at_school or self.coordinator.data.failing_since is not None:
             return
         zone = self.hass.states.get(self._zone) if self._zone and self.hass else None
+        _LOGGER.debug(
+            "School tracker: zone %s, found %s, attributes %s, zone states %s",
+            self._zone,
+            zone is not None,
+            sorted(zone.attributes) if zone is not None else None,
+            sorted(self.hass.states.async_entity_ids("zone")) if self.hass else None,
+        )
         if (
             zone is not None
             and ATTR_LATITUDE in zone.attributes
