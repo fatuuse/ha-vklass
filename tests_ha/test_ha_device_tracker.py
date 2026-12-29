@@ -11,6 +11,28 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from .conftest import STUDENT_A, FakeVklassClient
 
 
+def _add_zone(
+    hass: HomeAssistant, entity_id: str, name: str, *, passive: bool = False
+) -> None:
+    """Put a zone state in place, as the zone component does for a configured zone.
+
+    async_setup_component("zone", ...) does nothing here: the zone component is already set up
+    when the entry loads, so the zones passed in a test are never created.
+    """
+    hass.states.async_set(
+        entity_id,
+        "0",
+        {
+            "friendly_name": name,
+            "latitude": 59.0,
+            "longitude": 18.0,
+            "radius": 150,
+            "passive": passive,
+            "editable": False,
+        },
+    )
+
+
 async def _enabled_tracker(hass: HomeAssistant, entry: MockConfigEntry) -> str:
     """The tracker is disabled by default: enable it and reload, as a user would."""
     registry = er.async_get(hass)
@@ -76,20 +98,7 @@ async def test_tracker_is_placed_in_the_chosen_school_zone(
     hass: HomeAssistant, fake_client: FakeVklassClient, loaded_entry: MockConfigEntry
 ) -> None:
     """With a zone chosen under Configure, the child and the person are in that zone."""
-    assert await async_setup_component(
-        hass,
-        "zone",
-        {
-            "zone": [
-                {
-                    "name": "Testskolan",
-                    "latitude": 59.0,
-                    "longitude": 18.0,
-                    "radius": 150,
-                }
-            ]
-        },
-    )
+    _add_zone(hass, "zone.testskolan", "Testskolan")
     fake_client.children[str(STUDENT_A)]["check"] = "Incheckad (08:12)"
     entity_id = await _enabled_tracker(hass, loaded_entry)
 
@@ -129,21 +138,7 @@ async def test_passive_zone_still_names_the_school(
     hass: HomeAssistant, fake_client: FakeVklassClient, loaded_entry: MockConfigEntry
 ) -> None:
     """A passive zone (no automations) is not found from coordinates: the name is given."""
-    assert await async_setup_component(
-        hass,
-        "zone",
-        {
-            "zone": [
-                {
-                    "name": "Tyst skola",
-                    "latitude": 59.0,
-                    "longitude": 18.0,
-                    "radius": 150,
-                    "passive": True,
-                }
-            ]
-        },
-    )
+    _add_zone(hass, "zone.tyst_skola", "Tyst skola", passive=True)
     fake_client.children[str(STUDENT_A)]["check"] = "Incheckad (08:12)"
     entity_id = await _enabled_tracker(hass, loaded_entry)
     hass.config_entries.async_update_entry(
