@@ -10,7 +10,7 @@ from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import Unauthorized
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.vklass.const import (
+from custom_components.vklass_guardian.const import (
     AUTH_PASSWORD,
     CONF_AUTH_METHOD,
     DATA_PASSWORD,
