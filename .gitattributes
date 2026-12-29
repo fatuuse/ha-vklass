@@ -1,0 +1,2 @@
+# Fixture pages keep the \r\n line endings Vklass sends; the parser depends on them
+tests/fixtures_*.html -text
