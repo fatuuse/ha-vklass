@@ -54,7 +54,6 @@ jobs:
         # pytest-cov comes with pytest-homeassistant-custom-component
         run: >-
           uv run pytest tests_ha
-          --log-level=DEBUG
           --cov=custom_components/vklass_guardian
           --cov-report=term-missing
 
