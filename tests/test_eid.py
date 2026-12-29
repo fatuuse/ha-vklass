@@ -94,7 +94,7 @@ def test_pending_bankid_and_freja():
     # Sent back with every status call, as the login page does
     assert bankid.return_url == "http://custodian.vklass.se/"
     assert bankid.autostart_url == (
-        "bankid:///?autostarttoken=11111111-2222-3333-4444-555555555555&redirect=null"
+        "https://app.bankid.com/?autostarttoken=11111111-2222-3333-4444-555555555555&redirect=null"
     )
     freja = eid.parse_pending(PENDING_FREJA)
     assert freja.qr_context is None
