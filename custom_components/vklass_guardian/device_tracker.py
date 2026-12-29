@@ -79,10 +79,11 @@ class VklassSchoolTracker(VklassChildEntity, TrackerEntity):
             return
         zone = self.hass.states.get(self._zone) if self._zone and self.hass else None
         _LOGGER.debug(
-            "School tracker: zone %s, found %s, attributes %s",
+            "School tracker: zone %s, found %s, attributes %s, zone states %s",
             self._zone,
             zone is not None,
             sorted(zone.attributes) if zone is not None else None,
+            sorted(self.hass.states.async_entity_ids("zone")) if self.hass else None,
         )
         if (
             zone is not None
