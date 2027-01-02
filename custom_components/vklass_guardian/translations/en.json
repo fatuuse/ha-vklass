@@ -207,10 +207,10 @@
     },
     "binary_sensor": {
       "idrott_today": {
-        "name": "Idrott today"
+        "name": "Physical education today"
       },
       "idrott_tomorrow": {
-        "name": "Idrott tomorrow"
+        "name": "Physical education tomorrow"
       },
       "holiday_confirmation": {
         "name": "Holiday confirmation needed"

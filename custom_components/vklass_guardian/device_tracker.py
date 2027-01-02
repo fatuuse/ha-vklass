@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components.device_tracker.config_entry import TrackerEntity
+from homeassistant.components.device_tracker import (  # type: ignore[attr-defined]
+    TrackerEntity,
+)
 from homeassistant.components.device_tracker.const import SourceType
 from homeassistant.components.zone import ENTITY_ID_HOME
 from homeassistant.const import ATTR_LATITUDE, ATTR_LONGITUDE, STATE_HOME

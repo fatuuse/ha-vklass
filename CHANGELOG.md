@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.1
+
+No action needed when upgrading from 1.2.0.
+
+- Password sign-ins keep the session, so a restart no longer signs in again. A session Vklass refuses is renewed with the password as before.
+- Setup and re-authentication no longer hold back the background sign-ins of the entry. Blocked sign-ins are logged with a short account tag, not the account name.
+- BankID: the login page shows a link that opens the BankID app on the same device (`https://app.bankid.com`). The QR code is still there.
+- A missing session cookie asks for re-authentication instead of failing with an error.
+- Attachments: server errors (HTTP 5xx and 429) are retried later instead of being reported as removed files.
+- Scoreboard counters are accepted as whole numbers in text form too.
+- The school tracker uses the `TrackerEntity` import recommended by Home Assistant.
+- The English names of the physical education sensors are translated.
+- The GitHub Actions in the workflows are updated.
+
 ## 1.2.0
 
 > **Breaking change.** The integration has a new domain, `vklass_guardian`. Vklass and the other `vklass` integration use the same domain, so the two overwrote each other's files. Existing entries are not moved to the new domain. Before upgrading, remove the old Vklass entry in Settings, then add the integration again and sign in. Update every automation, script and dashboard that uses the old names listed below.
